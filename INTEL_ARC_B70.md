@@ -173,9 +173,9 @@ fits 98,304. How to run it is in
 ## Measured: Qwen3.8-27B with MTP and an FP8 output layer
 
 Same engine, checkpoint and context, with MTP speculative decoding (3 draft
-tokens) and the output layer converted to FP8 (2026-10-03). The MTP rows with
-a 16-bit or FP8 output layer ran at a 7.0 GiB KV setting, the int4 row at
-8.0 GiB; the FP8 set measured the same at 8.0 GiB within noise. Three
+tokens) and the output layer converted to FP8 (2026-10-03). The MTP rows ran
+at a 7.0 GiB KV setting; the FP8 set measured the same at 8.0 GiB within
+noise. Three
 different prompts, each sent once, 512 tokens, thinking off, median per run:
 
 | | default sampling | greedy |
@@ -183,17 +183,20 @@ different prompts, each sent once, 512 tokens, thinking off, median per run:
 | no MTP | 32.2 tok/s | 32.9 tok/s |
 | MTP, 16-bit output layer | 53.9, 53.4 tok/s | 54.8, 56.5 tok/s |
 | **MTP, FP8 output layer** | **58.9, 53.1, 60.3 tok/s** | **67.3, 64.8, 65.3 tok/s** |
-| MTP, int4 output layer and draft head | 71.5, 72.2 tok/s | 73.9, 73.5 tok/s |
 
-Weights take 17.18 GiB. At the 8.0 GiB setting the KV pool is 208,093 tokens
-(1.59×) and the card sits at about 31,000 of 32,656 MiB, steady through a
-56,620-token prompt and four requests at once. At 7.0 GiB it's 181,068 tokens
-(1.38×) with about 1 GiB more headroom. Greedy answers are byte-identical to
-the 16-bit output layer, and `smoke.sh` passes. The int4 output layer is
-faster but shifts the next-token ranking measurably, with the same GSM8K
-score; the quality numbers are in
-[vllm_openai_xpu/tools/VLLM_OPENAI_XPU_TOOLS.md](vllm_openai_xpu/tools/VLLM_OPENAI_XPU_TOOLS.md#measured).
-How to set it up is in
+The FP8 output layer in these rows came from a converted copy of the
+checkpoint, 17.18 GiB of weights. At the 8.0 GiB setting the KV pool was
+208,093 tokens (1.59×) and the card sat at about 31,000 of 32,656 MiB, steady
+through a 56,620-token prompt and four requests at once. At 7.0 GiB it was
+181,068 tokens (1.38×) with about 1 GiB more headroom. Greedy answers were
+byte-identical to the 16-bit output layer, and `smoke.sh` passed.
+
+On vLLM 0.35.0 (2026-12-08) the recipe converts the output layer as it loads
+instead, at the same speed: 65.7 tok/s greedy against the copy's 65.4. The
+weights take 18.28 GiB, because the draft head gets its own converted copy.
+At 8.0 GiB the pool is 215,384 tokens (1.64×) and the card sits at about
+30,350 of 32,656 MiB, steady through a 99,713-token prompt and four requests
+at once. How to set it up is in
 [vllm_openai_xpu/QWEN3_8_27B.md](vllm_openai_xpu/QWEN3_8_27B.md#faster-decode-mtp-and-an-fp8-output-layer).
 
 ## Measured: Qwen3.8-27B on the scaler
@@ -223,8 +226,7 @@ A model is listed once it has actually booted and served requests on this card.
 | gemma-4-26B-A4B-it | `adeepv/gemma-4-26B-A4B-it-W4A16-vLLM` | int4 W4A16, group-32 | 15.76 GiB | `vllm_openai_xpu` | 131,072 | 74 tok/s on Triton, 86 with Intel attention, 137–156 with the draft model as well, about 11% more on vLLM 0.35.0 |
 | gemma-4-26B-A4B-it | `reinforce20001/gemma4-26b-a4b-it-qat-w4a16-ct` | int4 W4A16, group-32 | 16.82 GiB | `vllm_openai_xpu` | 131,072 | 68.4–69.9 tok/s on Triton |
 | Qwen3.8-27B | `RedHatAI/Qwen3.8-27B-INT4` | int4 W4A16, group-128 | 17.56 GiB | `vllm_openai_xpu` | 131,072 | 32.9 tok/s with Intel attention, 29.7 on Triton |
-| Qwen3.8-27B | the same, output layer converted to FP8 by `vllm_openai_xpu/tools/quantize_heads.py` | int4 W4A16, FP8 output layer | 17.18 GiB | `vllm_openai_xpu` | 131,072 | 65.8 tok/s greedy with MTP (3 drafts) |
-| Qwen3.8-27B | the same, output layer and draft head converted to int4 (`--head int4 --mtp-int4`) | int4 W4A16 throughout | 15.8 GiB | `vllm_openai_xpu` | 131,072 | 73.7 tok/s greedy with MTP (3 drafts) |
+| Qwen3.8-27B | the same, output layer converted to FP8 as it loads (`VLLM_QUANTIZATION_CONFIG`) | int4 W4A16, FP8 output layer | 18.28 GiB with MTP | `vllm_openai_xpu` | 200,000 | 65.7 tok/s greedy with MTP (3 drafts) |
 | Qwen3.8-27B | `Qwen/Qwen3.8-27B` | int4 at load (`sym_int4`) | 17.83 GiB | `scaler` | 98,304 | 28.7 tok/s |
 
 ## Not measured yet

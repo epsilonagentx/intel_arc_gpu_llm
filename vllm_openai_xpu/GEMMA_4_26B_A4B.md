@@ -1,7 +1,7 @@
 # gemma-4-26B-A4B on the upstream XPU engine
 
 How gemma-4-26B-A4B-it runs on this engine, and why it's set up the way it is.
-It's Block B in `.env.example` and the model this engine currently serves.
+It's Block B in `.env.example`.
 Starting, switching models and the settings every model shares are in
 [VLLM_OPENAI_XPU.md](VLLM_OPENAI_XPU.md).
 

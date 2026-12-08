@@ -8,7 +8,7 @@ in [VLLM_OPENAI_XPU.md](VLLM_OPENAI_XPU.md).
 |---|---|
 | Checkpoint | `RedHatAI/Qwen3.8-27B-INT4`, int4 group-128, 17.56 GiB |
 | Attention | Intel's kernel, with image input still working |
-| Speculative decoding | its own MTP head, 3 tokens: 65.8 tok/s greedy on the B70 with an FP8 output layer |
+| Speculative decoding | its own MTP head, 3 tokens: 65.7 tok/s greedy on the B70 with an FP8 output layer |
 | Context | 131,072 |
 | Reasoning | on by default |
 
@@ -101,8 +101,8 @@ or have them turn thinking off for quick replies.
 
 ## Faster decode: MTP and an FP8 output layer
 
-Two changes together double Qwen3.8's decode, from 32.9 to 65.8 tok/s, with
-the same answers.
+Two changes together double Qwen3.8's decode, from 32.9 to about 66 tok/s,
+with the same answers.
 
 **MTP speculative decoding.** The checkpoint ships a small draft head (MTP,
 0.79 GiB) that guesses the next tokens; the main model then checks several
@@ -114,41 +114,39 @@ with greedy and slower with sampling.
 
 **An FP8 output layer.** The checkpoint keeps `lm_head`, 248,320 rows by
 5,120, at 16-bit (2.37 GiB), and with MTP it's read for the main step and
-again for every draft, because the draft head shares it. vLLM loads a
-checkpoint that declares an FP8 `lm_head`, and runs it on XPU's native FP8
-W8A16 kernel. It can also convert the layer itself as it loads, equally
-fast but with 1.19 GiB more on the card; see
-[*Without the tool*](tools/VLLM_OPENAI_XPU_TOOLS.md#without-the-tool-fp8-at-load-time).
-[`tools/quantize_heads.py`](tools/quantize_heads.py)
-makes a copy with an FP8 `lm_head` next to the original, which stays
-untouched. How to run it,
-what it changes in the Red Hat checkpoint, and its two faster variants (an
-int4 draft head, and an int4 output layer) are in
-[tools/VLLM_OPENAI_XPU_TOOLS.md](tools/VLLM_OPENAI_XPU_TOOLS.md). Then point the engine at the copy:
+again for every draft. vLLM converts it to FP8 as the checkpoint loads,
+in 0.17 s, and runs it on XPU's native FP8 W8A16 kernel. One setting does
+it; the single quotes keep Compose from reading the `$` as a variable:
 
 ```dotenv
-VLLM_MODEL=/cache/huggingface/local/Qwen3.8-27B-INT4-fp8head
+VLLM_MODEL=RedHatAI/Qwen3.8-27B-INT4
 VLLM_SPECULATIVE_CONFIG={"method":"mtp","num_speculative_tokens":3}
+VLLM_QUANTIZATION_CONFIG='{"targets":{"re:.*lm_head$":{"weight":"fp8_per_channel_static","activation":null}}}'
 VLLM_KV_CACHE_MEMORY=8603448832
 VLLM_MAX_NUM_SEQS=128
 ```
+
+The log then shows `Quantizing 2 layers`: the output layer, and a second
+copy for the draft head. That second copy costs 1.19 GiB of the card's
+spare memory; the KV pool keeps its size.
 
 `VLLM_MAX_NUM_SEQS=128` is needed from vLLM 0.31.0 on, with or without MTP:
 0.31.0 captures XPU graphs, and the capture needs one linear-attention state
 block per request vLLM allows at once. The 8.0 GiB KV setting holds 154, so
 the default of 256 stops the boot.
 
-The KV value stays at 8.0 GiB, the same as without MTP: the pool is 208,093
-tokens (1.59× at 131,072) and the card sits at about 31,000 of 32,656 MiB.
-A 56,620-token prompt and four requests at once didn't move that by more
-than a few MiB. 7.0 GiB (`7516192768`) also works, with 181,068 tokens and
-about 1 GiB more headroom.
+The KV value stays at 8.0 GiB, the same as without MTP. On vLLM 0.35.0 the
+model takes 18.28 GiB, the pool is 215,384 tokens (1.64× at 131,072) and the
+card sits at about 30,350 of 32,656 MiB; a 99,713-token prompt followed by
+four requests at once didn't move that. 7.0 GiB (`7516192768`) also works,
+with about 1 GiB more headroom (181,068 tokens, measured on 2026-10-03).
 
 **Measured** on the B70 on 2026-10-03, same benchmark throughout: three
 different prompts, each sent once, 512 tokens, thinking off, decode timed
-from the first token to the last, median per run. The int4-draft-head rows
-ran at 8.0 GiB, the other MTP rows at 7.0 GiB; at 8.0 GiB the FP8 set
-measured 62.1 and 64.9 tok/s, the same within noise:
+from the first token to the last, median per run. The FP8 rows used a copy
+of the checkpoint with the output layer converted beforehand, the same format
+the setting above produces. The MTP rows ran at 7.0 GiB; at 8.0 GiB the FP8
+set measured 62.1 and 64.9 tok/s, the same within noise:
 
 | | default sampling | greedy |
 |---|---|---|
@@ -157,20 +155,21 @@ measured 62.1 and 64.9 tok/s, the same within noise:
 | **MTP, 3 drafts, FP8 output layer** | **58.9, 53.1, 60.3** | **67.3, 64.8, 65.3** |
 | MTP, 2 drafts, 16-bit output layer | 49.1 | 53.6 |
 | MTP, 4 drafts, 16-bit output layer | 46.6 | 54.0 |
-| MTP, 3 drafts, FP8 output layer, int4 draft head | 60.8, 63.3 | 67.6, 68.1 |
-| MTP, 3 drafts, int4 output layer, int4 draft head | 71.5, 72.2 | 73.9, 73.5 |
 
 - Speed depends on the text: code is easiest to guess (up to 80 tok/s),
   free prose the hardest (around 50).
 - With sampling the FP8 gain is smaller and noisier than with greedy (+7%
   against +18%), because the drafts that get accepted change from run to run.
-- On the first 100 GSM8K problems all three output layers (16-bit, FP8, int4)
-  scored 96. Ranked by next token, FP8 stays close to two identical runs of
-  the same setup; int4 changes the top token at about 3% more positions, so
-  it's the fastest choice but not a free one. Details in
-  [tools/VLLM_OPENAI_XPU_TOOLS.md](tools/VLLM_OPENAI_XPU_TOOLS.md#measured).
+- Quality, with MTP off so the output layer is the only difference: on the
+  first 100 GSM8K problems (greedy) the 16-bit and the FP8 output layer both
+  scored 96. FP8 picks the same top-ranked next token as the original at
+  98.83% of 17,911 positions; the same setup run twice agrees at 99.62%.
 - `smoke.sh` passes, image input still works, and the prefix cache still hits
   on follow-up turns.
+- On vLLM 0.35.0 (2026-12-08) the output layer converted as it loads is as
+  fast as the copy converted beforehand: 65.7 against 65.4 tok/s greedy,
+  58.9 against 58.6 sampling, 21.94 against 21.93 s for the first token of a
+  cold 29,500-token prompt.
 
 ## Several system messages
 

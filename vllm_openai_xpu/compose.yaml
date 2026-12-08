@@ -140,6 +140,9 @@ services:
       # ./GEMMA_4_26B_A4B.md "Faster decode with a draft model" and
       # ./QWEN3_8_27B.md "Faster decode: MTP and an FP8 output layer"
       - "--speculative-config=${VLLM_SPECULATIVE_CONFIG:-null}"
+      # Quantizes layers as the checkpoint loads. `None` is off (not `null`).
+      # Qwen3.8 uses it for an FP8 output layer, see the same section.
+      - "--quantization-config=${VLLM_QUANTIZATION_CONFIG:-None}"
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 && echo -e 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q 200"]
       interval: 30s

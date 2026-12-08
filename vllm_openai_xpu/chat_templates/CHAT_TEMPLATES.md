@@ -56,7 +56,6 @@ system messages, "Always answer in French." and "Answer in one word.", came
 back 200 with `Bleu`, so the model followed both.
 
 The copy comes from `RedHatAI/Qwen3.8-27B-INT4`, revision
-`91bd022d5b49442a868bc35008f6c21e1860edfa`, under Apache-2.0. The FP8 copy
-from [`../tools/`](../tools/VLLM_OPENAI_XPU_TOOLS.md) links the same file. If
+`91bd022d5b49442a868bc35008f6c21e1860edfa`, under Apache-2.0. If
 a new upload changes the checkpoint's template, make the copy again from the
 new one.
