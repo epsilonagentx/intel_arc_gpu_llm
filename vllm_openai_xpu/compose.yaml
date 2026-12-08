@@ -15,7 +15,7 @@ services:
   vllm-openai-xpu:
     # Upstream's own XPU image, separate Docker Hub repo from the CUDA one.
     # Here `latest` DOES track newest stable (unlike the Intel images).
-    image: ${VLLM_IMAGE:-vllm/vllm-openai-xpu:v0.34.0}
+    image: ${VLLM_IMAGE:-vllm/vllm-openai-xpu:v0.35.0}
     container_name: vllm-openai-xpu
     # "no": a stopped engine must not come back and fight another for the GPU.
     restart: "${VLLM_RESTART:-no}"

@@ -144,8 +144,9 @@ was already 99–100% busy during decode, which is why short prompts barely
 change. The version comparisons are in
 [*0.30.0 → 0.31.0*](vllm_openai_xpu/VLLM_OPENAI_XPU.md#0300--0310),
 [*0.31.0 → 0.32.0*](vllm_openai_xpu/VLLM_OPENAI_XPU.md#0310--0320),
-[*0.32.0 → 0.33.0*](vllm_openai_xpu/VLLM_OPENAI_XPU.md#0320--0330) and
-[*0.33.0 → 0.34.0*](vllm_openai_xpu/VLLM_OPENAI_XPU.md#0330--0340).
+[*0.32.0 → 0.33.0*](vllm_openai_xpu/VLLM_OPENAI_XPU.md#0320--0330),
+[*0.33.0 → 0.34.0*](vllm_openai_xpu/VLLM_OPENAI_XPU.md#0330--0340) and
+[*0.34.0 → 0.35.0*](vllm_openai_xpu/VLLM_OPENAI_XPU.md#0340--0350).
 
 ## Measured: Qwen3.8-27B on the upstream engine
 
@@ -219,7 +220,7 @@ A model is listed once it has actually booted and served requests on this card.
 
 | Model | Checkpoint | Quantization | Weights loaded | Engine | Context booted | Decode |
 |---|---|---|---|---|---|---|
-| gemma-4-26B-A4B-it | `adeepv/gemma-4-26B-A4B-it-W4A16-vLLM` | int4 W4A16, group-32 | 15.76 GiB | `vllm_openai_xpu` | 131,072 | 74 tok/s on Triton, 86 with Intel attention, 137–156 with the draft model as well |
+| gemma-4-26B-A4B-it | `adeepv/gemma-4-26B-A4B-it-W4A16-vLLM` | int4 W4A16, group-32 | 15.76 GiB | `vllm_openai_xpu` | 131,072 | 74 tok/s on Triton, 86 with Intel attention, 137–156 with the draft model as well, about 11% more on vLLM 0.35.0 |
 | gemma-4-26B-A4B-it | `reinforce20001/gemma4-26b-a4b-it-qat-w4a16-ct` | int4 W4A16, group-32 | 16.82 GiB | `vllm_openai_xpu` | 131,072 | 68.4–69.9 tok/s on Triton |
 | Qwen3.8-27B | `RedHatAI/Qwen3.8-27B-INT4` | int4 W4A16, group-128 | 17.56 GiB | `vllm_openai_xpu` | 131,072 | 32.9 tok/s with Intel attention, 29.7 on Triton |
 | Qwen3.8-27B | the same, output layer converted to FP8 by `vllm_openai_xpu/tools/quantize_heads.py` | int4 W4A16, FP8 output layer | 17.18 GiB | `vllm_openai_xpu` | 131,072 | 65.8 tok/s greedy with MTP (3 drafts) |

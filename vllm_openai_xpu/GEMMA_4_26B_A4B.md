@@ -9,7 +9,7 @@ Starting, switching models and the settings every model shares are in
 |---|---|
 | Checkpoint | `adeepv/gemma-4-26B-A4B-it-W4A16-vLLM`, int4 group-32, 15.76 GiB |
 | Attention | Intel's kernel (`FLASH_ATTN`), with image input |
-| Speculative decoding | Google's draft model, 3 tokens: 137–156 tok/s on the B70 |
+| Speculative decoding | Google's draft model, 3 tokens: 137–156 tok/s on the B70, [about 11% more on vLLM 0.35.0](VLLM_OPENAI_XPU.md#0340--0350) |
 | Context | 131,072; extra context costs almost no memory |
 | Reasoning | on by default in the `.env.example` block |
 
@@ -116,24 +116,25 @@ On an Intel GPU vLLM lets Intel's kernel take head sizes up to 512, so both
 kinds of layer can run on it. What runs depends on `VLLM_ATTN_BACKEND`:
 
 - `FLASH_ATTN`, as Block B sets it: every step runs on Intel's kernel, image
-  tokens included. The log says `Using Flash Attention backend.`
+  tokens included. The `Backends selected for …` table in the log lists
+  the attention layers as `FLASH_ATTN`.
 - `auto`: vLLM picks `TRITON_FLASH_ATTN`, a mix decided per engine step. A
   step that processes image tokens runs on Triton, every other step on
   Intel's kernel. The log says `Using the Triton/FlashAttention composite
   backend on XPU` (read from the source, not booted here). See
   [*Images with Intel attention*](#images-with-intel-attention).
 
-In the vLLM v0.34.0 source:
+In the vLLM v0.35.0 source:
 
 - The head-size check, with its own XPU answer:
-  [`supports_head_size()`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/attention/backends/flash_attn.py#L424-L435)
+  [`supports_head_size()`](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/v1/attention/backends/flash_attn.py#L517-L528)
 - gemma-4's config hook that leaves the choice to the platform:
-  [`Gemma4Config`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/model_executor/models/config.py#L587-L592)
+  [`Gemma4Config`](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/model_executor/models/config.py#L630-L635)
 - What `auto` picks for gemma-4 on XPU, and the explicit `FLASH_ATTN` case:
-  [`get_attn_backend_cls()`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/platforms/xpu.py#L213-L254)
+  [`get_attn_backend_cls()`](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/platforms/xpu.py#L265-L306)
 - The mix itself, and how it decides per step:
-  [`triton_flash_attn.py`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/attention/backends/triton_flash_attn.py),
-  [`MMPrefixAttentionRouting`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/attention/backends/composite.py#L87-L115)
+  [`triton_flash_attn.py`](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/v1/attention/backends/triton_flash_attn.py),
+  [`MMPrefixAttentionRouting`](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/v1/attention/backends/composite.py#L87-L115)
 
 Intel's head-512 kernels aren't on GitHub in readable form; they're compiled
 into `libattn_kernels_xe_2.so` inside the image.
@@ -178,8 +179,9 @@ window, so only the head-512 layers could have found it.
 
 **After an image upgrade, check the boot log before trusting it:**
 
-- `Using Flash Attention backend.` and `Setting kv cache block size to 64` mean
-  Intel attention took effect;
+- the `Backends selected for …` table must list the language model's
+  attention layers as `FLASH_ATTN`. That table is new in 0.35.0; earlier
+  releases printed `Using Flash Attention backend.` instead;
 - there must be no `[vllm_xpu_kernels] XPU kernel not compiled … falling back to
   PyTorch reference attention`. Intel's wrapper silently switches to a slow
   reference path when a kernel variant is missing, and that line is the only
@@ -296,7 +298,7 @@ gemma-4 gets `TRITON_FLASH_ATTN`, a mix of the two kernels decided per engine
 step: a step that processes image tokens runs on Triton, which applies
 gemma-4's rule for images, and every other step runs on Intel's kernel. The
 log says `Using the Triton/FlashAttention composite backend on XPU`. This is
-read from the v0.34.0 source; gemma-4 has been booted here only with
+read from the v0.35.0 source; gemma-4 has been booted here only with
 `FLASH_ATTN`. Two things to measure before `auto` replaces `FLASH_ATTN` in
 the block:
 

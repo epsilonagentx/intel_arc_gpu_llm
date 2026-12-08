@@ -50,18 +50,23 @@ The full-attention heads are size 256, which
 Intel's kernel takes. Qwen also doesn't use
 gemma-4's bidirectional attention over image tokens, so `auto` already picks
 FLASH_ATTN and image input keeps working. The block sets `FLASH_ATTN`
-explicitly anyway, so the choice is visible. In the log you should see
-`Using Flash Attention backend.`, and `Setting attention block size to 1600
-tokens`: vLLM makes the attention blocks large enough to hold the
-linear-attention state, and this is normal.
+explicitly anyway, so the choice is visible. From 0.35.0 the log prints a
+`Backends selected for …` table: the 16 full-attention layers show as
+`FLASH_ATTN [kv_cache=fp8]`, the 48 linear-attention layers as `GDN_ATTN`,
+and `lm_head` as `XPUW8A16FP8LinearKernel`, the FP8 output layer. The KV
+cache is FP8 because the checkpoint's `config.json` declares an 8-bit float
+`kv_cache_scheme`, which vLLM follows when the KV dtype is `auto`. Earlier
+releases printed `Using Flash Attention backend.` instead. You'll also see
+`Setting attention block size to 1600 tokens`: vLLM makes the attention
+blocks large enough to hold the linear-attention state, and this is normal.
 
 The log also mentions Triton (`Warming up Qwen GDN Triton kernels`), and that
 doesn't mean attention fell back. On XPU the linear-attention layers run their
 XPU path, which calls Intel's own kernel (`torch.ops._xpu_C.gdn_attention`).
-With the draft model on, 0.32.0 through 0.34.0 say so with `GDN spec decode
+With the draft model on, 0.32.0 through 0.35.0 say so with `GDN spec decode
 kernel: XPU` (0.31.0 printed `GDN decode kernel: XPU`, and 0.30.0 printed
 "cuda" there even on XPU). This is read from the v0.32.0 source, and the
-0.34.0 boot log on the B70 shows the same line.
+0.35.0 boot log on the B70 shows the same line.
 
 ## Measured against Triton
 

@@ -29,7 +29,7 @@ rather than a measurement, it says so.
 | | |
 |---|---|
 | GPU | Arc Pro B70 |
-| Image | `vllm/vllm-openai-xpu:v0.34.0` |
+| Image | `vllm/vllm-openai-xpu:v0.35.0` |
 | XPU graphs | on, the default since 0.31.0 (0.31 GiB for gemma-4) |
 | Model served | `gemma-4-26B-A4B-it`, offline int4 group-32 |
 | Context | 131,072 |
@@ -398,6 +398,7 @@ timing with `--enable-per-request-metrics`: a `/v1/chat/completions` or
 | Field | What it measures |
 |---|---|
 | `time_to_first_token_ms` | From when the scheduler picks the request up to the first token, so the whole prefill |
+| `time_to_first_content_token_ms` | From the same point to the first answer token, after any reasoning. New in 0.35.0; filled in streams only, `null` in a non-streamed response |
 | `queue_time_ms` | Time spent waiting before that, when the engine was busy |
 | `generation_time_ms` | First token to last token — decode only |
 | `mean_itl_ms` | Average gap between tokens during decode; `null` if only one token came back |
@@ -433,7 +434,10 @@ Reading the numbers:
 - **TTFT leaves out queueing and the HTTP side** (template, tokenizing,
   network). Under load, add `queue_time_ms`.
 - **Reasoning counts.** With thinking on, TTFT is the time to the first
-  reasoning token, and the rates include the trace.
+  reasoning token, and the rates include the trace. In a stream,
+  `time_to_first_content_token_ms` is when the answer itself started:
+  Qwen3.8 with a short reasoning trace measured 81 ms to the first token
+  and 330 ms to the first answer token.
 
 Don't add `--enable-force-include-usage` to spare clients the
 `stream_options`: it puts a running `usage` total on every chunk, and Open
@@ -467,7 +471,8 @@ beat them (56.46 against 53.25 tok/s, measured on the B60).
 and the old `VLLM_XPU_ENABLE_XPU_GRAPH` switch is gone (the log calls it an
 unknown variable if it's still set). On the B70 they fit next to both models'
 KV settings: 0.74 GiB for gemma-4 on 0.31.0 and 0.31 GiB on 0.32.0, 0.96 GiB
-for Qwen3.8 on 0.31.0 through 0.33.0. They make gemma-4 decode about 8% faster after a long
+for Qwen3.8 on 0.31.0 through 0.33.0, 1.06 GiB on 0.34.0 and 1.16 GiB on
+0.35.0. They make gemma-4 decode about 8% faster after a long
 prompt and change little else (see *0.30.0 → 0.31.0* below). Qwen3.8 needs
 `VLLM_MAX_NUM_SEQS=128` for the capture to fit. On 0.30.0 graphs gave only
 +0.5% on the B60 for 1.54 GiB, and at 131,072 context they didn't fit there;
@@ -672,6 +677,93 @@ Changes in 0.34.0 that a client can notice:
 - **A broken or oversized image gets HTTP 400**, not 500.
 - **Streamed usage reports cached prompt tokens**, for a stream that asks
   for it with `include_usage`.
+
+### 0.34.0 → 0.35.0
+
+**gemma-4 decodes about 11% faster; Qwen3.8 is unchanged.** Measured on the
+B70 on 2026-12-08, same settings on both versions. Each engine was warmed
+up with one full run and then measured twice: three 512-token answers per
+row with thinking off and a fixed seed, two cold prompts, the first of them
+sent again, and 6 requests at once.
+
+gemma-4, with the gemma-4 block of `.env.example` (adeepv int4, Google's
+draft model with 3 tokens, Intel attention, images on, 131,072 context,
+11.0 GiB KV), started with the shell overrides from
+[*Switching models*](#switching-models):
+
+| | 0.34.0 | 0.35.0 |
+|---|---|---|
+| decode, temperature 0 | 138.7–139.0 / 124.8–125.0 / 136.2–136.3 tok/s | **155.8–155.9 / 140.5 / 147.2–147.3** |
+| decode, sampling | 132.2–132.4 / 117.8 / 109.7 tok/s | **136.3 / 130.7 / 133.3–133.4** |
+| draft tokens accepted, temperature 0 | 53.6% | 54.7% |
+| first token, 26,500-token cold prompt | 4.56–4.58 s | 4.44–4.45 s |
+| the same prompt sent again | 0.10 s | 0.09 s |
+| 6 requests at once | 454–456 tok/s | **481–482** |
+| KV pool / XPU graph memory | 393,915 tokens / 0.00 GiB | 393,915 / 0.16 GiB |
+
+Temperature-0 decode averaged 133.3 tok/s on 0.34.0 and 147.9 on 0.35.0
+(+11%), sampling 119.9 and 133.5 (+11%); every run repeated its numbers to
+within 0.3 tok/s. Prefill is 3% faster and 6 requests at once 6% faster.
+The draft model accepted only slightly more tokens, so most of the gain is
+the model itself running faster. The likely reason is the MoE change in
+Intel's kernel library below, since gemma-4 is an MoE model and Qwen3.8,
+which didn't move, is not; that is inferred, not profiled. `smoke.sh` passed
+with reasoning on, off and at the default, an image request passed, and
+the log showed no kernel fallback.
+
+Qwen3.8, with its FP8 output layer, MTP with 3 tokens and 200,000 context:
+
+| | 0.34.0 | 0.35.0 |
+|---|---|---|
+| decode, temperature 0 | 64.3–67.1 / 62.4–64.3 / 64.3–65.0 tok/s | 64.7 / 61.8–63.7 / 64.1–65.4 |
+| decode, sampling | 58.1–58.4 / 58.9–59.8 / 60.7–61.9 tok/s | 56.0–59.8 / 57.6–58.1 / 60.4–60.5 |
+| draft tokens accepted, temperature 0 | 55.0–55.7% | 54.5–56.2% |
+| first token, 29,500-token cold prompt | 21.93–21.99 s | 21.91–21.96 s |
+| the same prompt sent again | 0.68 s | 0.67 s |
+| 6 requests at once | 264–266 tok/s | 265–268 |
+| KV pool / XPU graph memory | 220,000 tokens / 1.06 GiB | 215,384 / 1.16 GiB |
+
+No speed change for Qwen3.8. Temperature-0 decode averaged 64.6 tok/s on
+0.34.0 and 64.1 on 0.35.0, sampling 59.6 and 58.7; two runs of the same
+prompt differ by more than that. Prefill, the cached re-send and
+concurrency are the same to within 1%. `smoke.sh` passed with reasoning on,
+off and at the default, and an image request passed. Both models answered
+health checks about 100 s after `up -d`.
+
+**Qwen3.8's KV pool is 2% smaller.** 0.35.0 sets aside room for image
+embeddings inside `VLLM_KV_CACHE_MEMORY`, and the log says so: `Encoder
+cache can hold 16384 tokens of image embeddings across requests (0.16 GiB,
+taken from the KV cache)`. That is about the 4,616 tokens the pool lost. A
+full 200,000-token request still fits. gemma-4's reserve is 2,496 tokens,
+0.01 GiB, and its pool didn't change.
+
+**What 0.35.0 changes on Intel GPUs** (read from the source):
+
+- **Intel's kernel library `vllm_xpu_kernels` goes from 0.1.17 to 0.1.18**;
+  torch stays at 2.15. The image now runs Python 3.14.
+- **The XPU graph change in the release notes doesn't apply here.** It
+  turns graphs on in vLLM's own example recipes, which ran eager; this
+  compose already captured them on 0.34.0.
+- **New block-size check on XPU**: attention blocks must be a multiple of
+  16 tokens. Qwen3.8's 1,600 and gemma-4's 64 pass.
+- **The log no longer prints `Using Flash Attention backend.`** A
+  `Backends selected for …` table lists every layer type with its kernel
+  instead; see [QWEN3_8_27B.md](QWEN3_8_27B.md#intel-attention-with-images).
+- **vLLM can quantize the output layer to FP8 at load time**, on XPU too,
+  with `--quantization-config`. That could replace
+  [`tools/quantize_heads.py`](tools/quantize_heads.py) for Qwen3.8; not
+  tested here.
+- **MoE models**: the release notes list MoE weight prepacking in Intel's
+  kernel library. gemma-4's experts run on it (`XPUExpertsWNA16` in the
+  backend table); Qwen3.8 has no experts.
+
+Changes in 0.35.0 that a client or an operator can notice:
+
+- **`time_to_first_content_token_ms`** joins the per-request `metrics` in
+  streams: the time to the first answer token, after any reasoning. See
+  [*Per-request stats*](#per-request-stats--ttft-and-toks).
+- **`--mamba-cache-mode` is gone**, after being deprecated in 0.33.0. Compose
+  doesn't pass it.
 
 ---
 
