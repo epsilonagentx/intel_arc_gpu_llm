@@ -750,9 +750,10 @@ full 200,000-token request still fits. gemma-4's reserve is 2,496 tokens,
   `Backends selected for …` table lists every layer type with its kernel
   instead; see [QWEN3_8_27B.md](QWEN3_8_27B.md#intel-attention-with-images).
 - **vLLM can quantize the output layer to FP8 at load time**, on XPU too,
-  with `--quantization-config`. That could replace
-  [`tools/quantize_heads.py`](tools/quantize_heads.py) for Qwen3.8; not
-  tested here.
+  with `--quantization-config`. Measured on Qwen3.8 against the copy
+  [`tools/quantize_heads.py`](tools/quantize_heads.py) makes: same speed,
+  1.19 GiB more model memory, so the recipe keeps the copy. See
+  [*Without the tool*](tools/VLLM_OPENAI_XPU_TOOLS.md#without-the-tool-fp8-at-load-time).
 - **MoE models**: the release notes list MoE weight prepacking in Intel's
   kernel library. gemma-4's experts run on it (`XPUExpertsWNA16` in the
   backend table); Qwen3.8 has no experts.

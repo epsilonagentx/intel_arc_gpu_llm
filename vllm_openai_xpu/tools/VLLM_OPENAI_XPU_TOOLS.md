@@ -10,9 +10,11 @@ builds quantize the body of the model but keep two parts at 16-bit:
 
 With MTP on, both are read for the main step and again for every draft
 token, so on a dense model they make up a large share of what the card reads
-per step. vLLM can't quantize them as it loads (its online quantization skips
-the output layer), but it loads a checkpoint that declares them quantized.
-This tool writes such a checkpoint next to the original.
+per step. vLLM loads a checkpoint that declares them quantized, and this tool
+writes such a checkpoint next to the original. vLLM can also convert the
+output layer to FP8 by itself as it loads, but not the draft head, and that
+route costs more memory: see
+[*Without the tool: FP8 at load time*](#without-the-tool-fp8-at-load-time).
 
 It was built and measured with `RedHatAI/Qwen3.8-27B-INT4` on an Arc Pro B70,
 and the steps below use that model. Why MTP helps at all, and how it's
@@ -161,6 +163,47 @@ positions of the same texts, each compared with the original:
 - Two identical runs already word half of the longer answers differently,
   because requests running side by side change the arithmetic slightly. So
   whether answers come out word for word the same isn't a useful test here.
+
+## Without the tool: FP8 at load time
+
+vLLM 0.35.0 can convert a 16-bit output layer to FP8 itself while it loads
+the original checkpoint, with one more engine argument:
+
+```text
+--quantization-config={"targets":{"re:.*lm_head$":{"weight":"fp8_per_channel_static","activation":null}}}
+```
+
+It produces the same format as the default variant (one FP8 scale per row)
+and runs on the same kernel. Compose has no `.env` setting for it; the
+measurement below added it with a temporary compose override file.
+
+**Measured** on the B70 on 2026-12-08, on vLLM 0.35.0, with MTP and 3 draft
+tokens, against the default variant on the same day. Warm-up run, then two
+measured runs of three 512-token answers, two cold prompts and 6 requests at
+once:
+
+| | default variant (this tool) | FP8 at load time |
+|---|---|---|
+| decode, temperature 0 (average) | 65.4 tok/s | 65.7 |
+| decode, sampling (average) | 58.6 tok/s | 58.9 |
+| first token, 29,500-token cold prompt | 21.93 s | 21.94 s |
+| 6 requests at once | 264–266 tok/s | 261–269 |
+| model memory on the card | 17.09 GiB | **18.28 GiB** |
+| extra disk | 16 GB copy | none |
+
+Same speed, and the conversion takes 0.17 s at boot. `smoke.sh` and an image
+request passed, and answers matched the default variant about as closely as
+two runs of the default variant match each other. The GSM8K check above
+wasn't repeated for it.
+
+It costs 1.19 GiB more on the card, the size of one FP8 output layer. The
+likely reason, inferred from the vLLM source and not confirmed, is that the
+draft head then keeps its own converted copy instead of sharing the main
+model's. The KV pool is a fixed size and doesn't shrink; the cost comes out
+of the card's spare memory. With no disk copy to make, this route is simpler
+to set up, but this recipe keeps the tool's copy: it's leaner, equally fast,
+and the `--mtp-int4` variants, which have no load-time equivalent, build on
+it.
 
 ## Other checkpoints
 

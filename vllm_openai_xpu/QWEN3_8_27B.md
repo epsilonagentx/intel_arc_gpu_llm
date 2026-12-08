@@ -114,11 +114,14 @@ with greedy and slower with sampling.
 
 **An FP8 output layer.** The checkpoint keeps `lm_head`, 248,320 rows by
 5,120, at 16-bit (2.37 GiB), and with MTP it's read for the main step and
-again for every draft, because the draft head shares it. vLLM can't quantize
-it as it loads (its online quantization skips the output layer), but it does
-load a checkpoint that declares an FP8 `lm_head`, and runs it on XPU's
-native FP8 W8A16 kernel. [`tools/quantize_heads.py`](tools/quantize_heads.py)
-makes such a copy next to the original, which stays untouched. How to run it,
+again for every draft, because the draft head shares it. vLLM loads a
+checkpoint that declares an FP8 `lm_head`, and runs it on XPU's native FP8
+W8A16 kernel. It can also convert the layer itself as it loads, equally
+fast but with 1.19 GiB more on the card; see
+[*Without the tool*](tools/VLLM_OPENAI_XPU_TOOLS.md#without-the-tool-fp8-at-load-time).
+[`tools/quantize_heads.py`](tools/quantize_heads.py)
+makes a copy with an FP8 `lm_head` next to the original, which stays
+untouched. How to run it,
 what it changes in the Red Hat checkpoint, and its two faster variants (an
 int4 draft head, and an int4 output layer) are in
 [tools/VLLM_OPENAI_XPU_TOOLS.md](tools/VLLM_OPENAI_XPU_TOOLS.md). Then point the engine at the copy:
