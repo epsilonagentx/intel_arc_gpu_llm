@@ -31,13 +31,14 @@ rather than a measurement, it says so.
 |---|---|
 | GPU | Arc Pro B70 |
 | Image | `vllm/vllm-openai-xpu:v0.36.0` |
-| XPU graphs | on, the default since 0.31.0 (1.16 GiB for Qwen3.8) |
-| Model served | `Qwen3.8-27B`, offline int4 group-128 with an FP8 output layer |
+| XPU graphs | on, the default since 0.31.0 (0.42 GiB for Qwen4) |
+| Model served | `Qwen4-35B-A3B`, offline MXFP4 and FP8, held at one commit because it runs Python from the model's repo — see [*Checkpoint*](QWEN4_35B_A3B.md#checkpoint) |
 | Context | 200,000 |
-| KV pool | 215,384 tokens = 1.08× concurrency, from an 8.0 GiB `VLLM_KV_CACHE_MEMORY` pin |
-| Speculative decoding | on, Qwen3.8's own MTP head with 3 tokens: about 2× faster decode together with the FP8 output layer — see [*Faster decode*](QWEN3_8_27B.md#faster-decode-mtp-and-an-fp8-output-layer) |
-| Reasoning | on by default, at effort `xhigh` (`VLLM_DEFAULT_CHAT_TEMPLATE_KWARGS={"reasoning_effort":"xhigh"}`); a request can still turn it off |
-| Attention | Intel's flash-attention kernel, with image input — see [*Intel attention, with images*](QWEN3_8_27B.md#intel-attention-with-images) |
+| KV pool | 247,804 tokens = 1.24× concurrency, from a 6.0 GiB `VLLM_KV_CACHE_MEMORY` pin |
+| N-gram table | 19 GiB, read from the model files on disk — see [*The n-gram table*](QWEN4_35B_A3B.md#the-n-gram-table) |
+| Speculative decoding | on, Qwen4's own MTP head with 2 tokens: about 1.6× faster decode — see [*Speculative decoding*](QWEN4_35B_A3B.md#speculative-decoding) |
+| Reasoning | on by default, at the model's own default effort, `high`; a request can change the effort or turn it off — see [*Thinking*](QWEN4_35B_A3B.md#thinking) |
+| Attention | `auto`: Qwen4's own kernel, on Triton, with image input — see [*What the log shows*](QWEN4_35B_A3B.md#what-the-log-shows) |
 | Per-request stats | on — `metrics` in chat and completions responses; a stream needs `include_usage` |
 | `smoke.sh` | ALL PASS, with reasoning on and off |
 | ⚠ Known issue | gemma-4 only: it can get stuck thinking in long coding-agent sessions and repeat itself until the token limit — see [*Known issue: thinking loops in agent sessions*](GEMMA_4_26B_A4B.md#known-issue-thinking-loops-in-agent-sessions) |
@@ -107,6 +108,11 @@ compose file. Copy the template and edit:
 ```bash
 [ -f .env ] || cp .env.example .env    # never clobber an existing .env
 ```
+
+The template has Qwen4-35B-A3B turned on, sized for the B70. Its first start
+downloads about 41 GB, and it runs Python from the model's repo
+([QWEN4_35B_A3B.md](QWEN4_35B_A3B.md#it-runs-python-from-the-model-repo)). On a
+B60, turn on the gpt-oss or gemma-4 block instead.
 
 `.env` is gitignored; `.env.example` documents every variable. Each model block
 in it sets all of the variables below, because they belong together. `!` marks
@@ -199,8 +205,9 @@ and [QWEN4_35B_A3B.md](QWEN4_35B_A3B.md). On the B60, gpt-oss decoded at 83.2 to
 Shell variables beat `.env`, so this reverts by itself and edits nothing. To run
 gpt-oss-20b while `.env` is configured for another model, **paste the whole
 block** — a shell variable only wins for the variables you actually name, so
-every value `.env` sets for that model has to be overridden here. The empty
-`VLLM_CHAT_TEMPLATE=` is one of them: it drops the template Qwen3.8's block sets:
+every value `.env` sets for that model has to be overridden here. That includes
+the ones only one model uses: gpt-oss refuses to boot with the
+`VLLM_ENGRAM_CONFIG` that Qwen4's block sets:
 
 ```bash
 cd vllm_openai_xpu

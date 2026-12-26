@@ -13,9 +13,9 @@ settings every model shares are in [VLLM_OPENAI_XPU.md](VLLM_OPENAI_XPU.md).
 | Reasoning | on by default, at effort `high` |
 | Image input | works |
 
-It's Block D in `.env.example`. In the same benchmark on the B70 it decodes 1.9×
-as fast as Qwen3.8-27B and reads a long prompt 2.4× as fast. Whether its answers
-are as good in real work hasn't been compared.
+It's Block D in `.env.example`, the one that's turned on. In the same benchmark
+on the B70 it decodes 1.9× as fast as Qwen3.8-27B and reads a long prompt 2.4×
+as fast. Whether its answers are as good in real work hasn't been compared.
 
 ## Contents
 
