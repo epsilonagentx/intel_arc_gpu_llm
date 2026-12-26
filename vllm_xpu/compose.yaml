@@ -30,9 +30,8 @@ services:
       # folder to keep them there. ../README.md "Volumes"
       - ${HF_CACHE:-hf-cache}:/cache/huggingface
       # Compiled kernels are image-version-specific. When upgrading the image,
-      # clear this cache ONCE (from this folder: `docker compose down`, then
-      # `docker volume rm llm_vllm-cache`) so the new image compiles fresh — that
-      # is the validated path. Steady state it self-fills and speeds restarts.
+      # clear this cache ONCE so the new image compiles fresh: ./VLLM_XPU.md
+      # "Upgrading the image". Steady state it self-fills and speeds restarts.
       - vllm-cache:/cache/vllm
     environment:
       HF_HOME: /cache/huggingface
