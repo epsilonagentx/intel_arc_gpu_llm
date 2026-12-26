@@ -9,7 +9,7 @@ in [VLLM_OPENAI_XPU.md](VLLM_OPENAI_XPU.md).
 | Checkpoint | `RedHatAI/Qwen3.8-27B-INT4`, int4 group-128, 17.56 GiB |
 | Attention | Intel's kernel, with image input still working |
 | Speculative decoding | its own MTP head, 3 tokens: 65.7 tok/s greedy on the B70 with an FP8 output layer |
-| Context | 131,072 |
+| Context | 200,000 in the `.env.example` block; 262,144 native |
 | Reasoning | on by default |
 
 It's Block C in `.env.example`. It's a dense 27B model: 48 of its 64 layers are
@@ -136,7 +136,7 @@ block per request vLLM allows at once. The 8.0 GiB KV setting holds 154, so
 the default of 256 stops the boot.
 
 The KV value stays at 8.0 GiB, the same as without MTP. On vLLM 0.35.0 the
-model takes 18.28 GiB, the pool is 215,384 tokens (1.64× at 131,072) and the
+model takes 18.28 GiB, the pool is 215,384 tokens (1.08× at 200,000) and the
 card sits at about 30,350 of 32,656 MiB; a 99,713-token prompt followed by
 four requests at once didn't move that. 7.0 GiB (`7516192768`) also works,
 with about 1 GiB more headroom (181,068 tokens, measured on 2026-10-03).

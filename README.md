@@ -23,7 +23,7 @@ fork, or upstream's own `vllm-openai-xpu`. An optional chat UI (Open WebUI) ship
 as a **separate** Compose project you can bring up alongside it — see *Running
 Open WebUI (optional)* below.
 
-**Currently served: `gemma-4-26b-a4b`** on the upstream engine. The other two
+**Currently served: `qwen3.8-27b`** on the upstream engine. The other two
 engines are configured for `gpt-oss-20b`; gemma-4 runs only on upstream, which
 is the sole engine here whose kernels load it. Model names are kept truthful —
 one served id per model — so a swap is visible to downstream clients rather than
@@ -42,9 +42,9 @@ bites. Pick one and start there:
 |---|---|---|---|
 | [`vllm_xpu/`](vllm_xpu/VLLM_XPU.md) | stock `intel/vllm` 0.21.0 | `gpt-oss-20b` | the conservative baseline |
 | [`scaler/`](scaler/SCALER.md) | `intel/llm-scaler-vllm` 0.26.0-b2 | `gpt-oss-20b` | **fastest** for gpt-oss (85.6 tok/s on the B60) |
-| [`vllm_openai_xpu/`](vllm_openai_xpu/VLLM_OPENAI_XPU.md) | `vllm/vllm-openai-xpu` v0.35.0 | `gemma-4-26b-a4b` | **currently live**; the only one that loads gemma-4 |
+| [`vllm_openai_xpu/`](vllm_openai_xpu/VLLM_OPENAI_XPU.md) | `vllm/vllm-openai-xpu` v0.35.0 | `qwen3.8-27b` | **currently live**; the only one that loads gemma-4 |
 
-**One GPU → exactly one engine at a time.** Each needs 13–16 GiB of weights plus
+**One GPU → exactly one engine at a time.** Each needs 13–18 GiB of weights plus
 its KV pool; together they OOM. Every command targets a folder, so you can't
 start two by accident. All three share the Compose project name `llm` on purpose
 so they reuse one weights cache — which is also why you must **never pass
@@ -283,7 +283,7 @@ firewall (firewalld, nftables, iptables) does the same job:
 | `hf-cache` | HF model weights | Survives compose changes; **shared by all three engines** (no re-download when you swap). Can be a host folder instead, see below |
 | `vllm-cache` | torch.compile + AOT artifacts (`vllm_xpu/`, the stock engine) | Critical — without it the first-request torch.compile (~30–60 s) re-runs cold on every restart |
 | `vllm-scaler-cache` | llm-scaler engine compile cache | Separate from `vllm-cache` (kernels are image-specific); only created when the scaler engine (`scaler/compose.yaml`) first boots. Stays near-empty — that engine runs `--enforce-eager`, so nothing is compiled, and it needs no clearing on an image bump |
-| `vllm-openai-cache` | upstream engine compile cache | Own volume again (kernels are image-specific). This engine runs **compiled**, so unlike the scaler's it does fill — clear it once after an image bump, per [vllm_openai_xpu/VLLM_OPENAI_XPU.md](vllm_openai_xpu/VLLM_OPENAI_XPU.md) |
+| `vllm-openai-cache` | upstream engine compile cache | Own volume again (kernels are image-specific). This engine runs **compiled**, so unlike the scaler's it does fill — clear it once after an image bump, per [vllm_openai_xpu/VLLM_OPENAI_XPU.md](vllm_openai_xpu/VLLM_OPENAI_XPU.md#compile-cache) |
 
 **The models can live in any host folder**, e.g. `~/models/hf`. Set `HF_CACHE`
 to its absolute path in each engine's `.env`; the same value everywhere keeps
@@ -294,6 +294,19 @@ and `video` groups, which `group_add` already passes in. Set `VLLM_USER` to your
 `id -u`:`id -g`, e.g. `1000:1000`, so the files they write are yours. The
 group IDs default to `992` and `44`; if `getent group render video` shows
 others on your host, set `RENDER_GID` and `VIDEO_GID` in the engine's `.env`.
+
+Docker creates missing folders and new volumes as root, and an engine that runs
+as you can't write to those. So before the first start with `VLLM_USER`, create
+the `HF_CACHE` folder yourself and hand the engine's compile cache to your user
+(here the upstream engine's; use the volume names above for the others):
+
+```bash
+mkdir -p ~/models/hf
+docker run --rm -v llm_vllm-openai-cache:/c alpine chown 1000:1000 /c
+```
+
+Compose then warns that the volume "already exists but was not created by Docker
+Compose"; that's harmless.
 
 ---
 

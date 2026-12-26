@@ -39,8 +39,7 @@ services:
       # folder to keep them there. ../README.md "Volumes"
       - ${HF_CACHE:-hf-cache}:/cache/huggingface   # shared with vllm_xpu/ + scaler/ — weights not re-downloaded
       # Compile cache — kernels are image-specific, so this engine gets its own.
-      # Clear once after any image bump:
-      #   docker compose down && docker volume rm llm_vllm-openai-cache
+      # Clear once after any image bump: ./VLLM_OPENAI_XPU.md "Compile cache"
       - vllm-openai-cache:/cache/vllm
       # Edited chat templates, picked by VLLM_CHAT_TEMPLATE below.
       - ./chat_templates:/opt/chat-templates:ro

@@ -219,9 +219,14 @@ old cache once on upgrade:
 
 ```bash
 docker compose down
-docker volume rm llm_vllm-cache
+docker run --rm -v llm_vllm-cache:/c alpine \
+  sh -c 'find /c -mindepth 1 -delete; chown 1000:1000 /c'
 docker compose up -d vllm
 ```
+
+Use your own `VLLM_USER` value in place of `1000:1000`; an engine that runs as
+root, the default, can write there either way. Deleting the volume instead only
+works as root, because Docker creates the new one owned by root.
 
 The first request then runs the usual ~30–60 s compile and the cache repopulates.
 In steady state it refills itself and speeds up restarts, so there's no reason to
