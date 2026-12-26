@@ -10,7 +10,7 @@ Starting, switching models and the settings every model shares are in
 | Checkpoint | `adeepv/gemma-4-26B-A4B-it-W4A16-vLLM`, int4 group-32, 15.76 GiB |
 | Attention | Intel's kernel (`FLASH_ATTN`), with image input |
 | Speculative decoding | Google's draft model, 3 tokens: 137–156 tok/s on the B70, [about 11% more on vLLM 0.35.0](VLLM_OPENAI_XPU.md#0340--0350) |
-| Context | 131,072; extra context costs almost no memory |
+| Context | 262,144 on the B70, 131,072 on the B60; extra context costs almost no memory |
 | Reasoning | on by default in the `.env.example` block |
 
 > ⚠ **Known issue:** in long coding-agent sessions gemma-4 can get stuck
@@ -57,8 +57,9 @@ So **raising `--max-model-len` costs no VRAM**; it only lowers the concurrency
 figure. On the B60's 4.25 GiB setting the formula matched the logged pool to
 0.003% at 32k, 64k and 131k, with 162,496 as the ceiling. On the B70's 10.5 GiB
 setting it predicted 2.877× at 131,072 and the log said 2.88×; there the
-checkpoint's own 262,144 limit comes before memory runs out (computed, not
-booted). A 64,708-token prompt answered a question about its last record
+checkpoint's own 262,144 limit comes before memory runs out. At the 11.0 GiB
+setting it boots at 262,144 with a pool of 468,077 tokens (1.79×); a prompt
+that long hasn't been tried. A 64,708-token prompt answered a question about its last record
 correctly, so the long context really works.
 
 > **⚠ Raising `--max-num-batched-tokens` lowers the context ceiling.** It
@@ -77,7 +78,7 @@ When sizing any hybrid model like this, per-token KV figures mislead. Read
 B60). The KV pool is set in bytes, so a given prompt costs the same wherever
 the cap sits. What the cap does control is the longest prompt a client can
 send. A lower cap turns an oversized prompt into a quick `400` instead of tens
-of minutes of prefill on Triton. If you keep 131,072, make sure client
+of minutes of prefill on Triton. With 131,072 or more, make sure client
 timeouts along the whole path allow for it.
 
 ## ⚠ Prefill on Triton is quadratic
@@ -124,17 +125,17 @@ kinds of layer can run on it. What runs depends on `VLLM_ATTN_BACKEND`:
   backend on XPU` (read from the source, not booted here). See
   [*Images with Intel attention*](#images-with-intel-attention).
 
-In the vLLM v0.35.0 source:
+In the vLLM v0.36.0 source:
 
 - The head-size check, with its own XPU answer:
-  [`supports_head_size()`](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/v1/attention/backends/flash_attn.py#L517-L528)
+  [`supports_head_size()`](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/v1/attention/backends/flash_attn.py#L581-L592)
 - gemma-4's config hook that leaves the choice to the platform:
-  [`Gemma4Config`](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/model_executor/models/config.py#L630-L635)
+  [`Gemma4Config`](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/model_executor/models/config.py#L625-L630)
 - What `auto` picks for gemma-4 on XPU, and the explicit `FLASH_ATTN` case:
-  [`get_attn_backend_cls()`](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/platforms/xpu.py#L265-L306)
+  [`get_attn_backend_cls()`](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/platforms/xpu.py#L254-L295)
 - The mix itself, and how it decides per step:
-  [`triton_flash_attn.py`](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/v1/attention/backends/triton_flash_attn.py),
-  [`MMPrefixAttentionRouting`](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/v1/attention/backends/composite.py#L87-L115)
+  [`triton_flash_attn.py`](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/v1/attention/backends/triton_flash_attn.py),
+  [`MMPrefixAttentionRouting`](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/v1/attention/backends/composite.py#L87-L115)
 
 Intel's head-512 kernels aren't on GitHub in readable form; they're compiled
 into `libattn_kernels_xe_2.so` inside the image.
@@ -298,7 +299,7 @@ gemma-4 gets `TRITON_FLASH_ATTN`, a mix of the two kernels decided per engine
 step: a step that processes image tokens runs on Triton, which applies
 gemma-4's rule for images, and every other step runs on Intel's kernel. The
 log says `Using the Triton/FlashAttention composite backend on XPU`. This is
-read from the v0.35.0 source; gemma-4 has been booted here only with
+read from the v0.36.0 source; gemma-4 has been booted here only with
 `FLASH_ATTN`. Two things to measure before `auto` replaces `FLASH_ATTN` in
 the block:
 
@@ -496,7 +497,7 @@ the model away from copying code exactly, which a coding agent depends on.
    largest. With Intel attention, 129,331 tokens took 51.7 s.
 2. **fp8 KV cache, untested.** Triton accepts it, and the check that would
    reject it applies only to CUDA. It would halve the KV memory; the accuracy
-   cost is unknown. It needs a `--kv-cache-dtype` setting in compose.
+   cost is unknown. `VLLM_KV_CACHE_DTYPE` sets it.
 3. **The draft model on the B60.** Its 0.78 GiB would most likely come out of
    the 4.25 GiB KV setting, which means a lower context cap (inferred, not
    booted).

@@ -27,6 +27,7 @@ layer double it (see
 - [Leave room for thinking](#leave-room-for-thinking)
 - [Faster decode: MTP and an FP8 output layer](#faster-decode-mtp-and-an-fp8-output-layer)
 - [Several system messages](#several-system-messages)
+- [Made-up web addresses](#made-up-web-addresses)
 
 ---
 
@@ -41,8 +42,8 @@ pre-quantized one. For a dense model the XPU kernel takes symmetric or
 asymmetric int4 with any group size that's a multiple of 32, which most int4
 builds on Hugging Face meet. Check `quantization_config` before trying another.
 
-Compose doesn't pin a revision, so a new upload to that repo loads on the next
-boot. The measured one is `91bd022d5b49442a868bc35008f6c21e1860edfa`.
+Block C sets `VLLM_MODEL_REVISION=main`, so a new upload to that repo loads on
+the next boot. The measured one is `91bd022d5b49442a868bc35008f6c21e1860edfa`.
 
 ## Intel attention, with images
 
@@ -63,10 +64,10 @@ blocks large enough to hold the linear-attention state, and this is normal.
 The log also mentions Triton (`Warming up Qwen GDN Triton kernels`), and that
 doesn't mean attention fell back. On XPU the linear-attention layers run their
 XPU path, which calls Intel's own kernel (`torch.ops._xpu_C.gdn_attention`).
-With the draft model on, 0.32.0 through 0.35.0 say so with `GDN spec decode
+With the draft model on, 0.32.0 through 0.36.0 say so with `GDN spec decode
 kernel: XPU` (0.31.0 printed `GDN decode kernel: XPU`, and 0.30.0 printed
 "cuda" there even on XPU). This is read from the v0.32.0 source, and the
-0.35.0 boot log on the B70 shows the same line.
+0.36.0 boot log on the B70 shows the same line.
 
 ## Measured against Triton
 
@@ -135,10 +136,10 @@ spare memory; the KV pool keeps its size.
 block per request vLLM allows at once. The 8.0 GiB KV setting holds 154, so
 the default of 256 stops the boot.
 
-The KV value stays at 8.0 GiB, the same as without MTP. On vLLM 0.35.0 the
-model takes 18.28 GiB, the pool is 215,384 tokens (1.08× at 200,000) and the
-card sits at about 30,350 of 32,656 MiB; a 99,713-token prompt followed by
-four requests at once didn't move that. 7.0 GiB (`7516192768`) also works,
+The KV value stays at 8.0 GiB, the same as without MTP. On vLLM 0.35.0
+and 0.36.0 the model takes 18.28 GiB and the pool is 215,384 tokens (1.08× at
+200,000). On 0.35.0 the card sat at about 30,350 of 32,656 MiB, and a
+99,713-token prompt followed by four requests at once didn't move that. 7.0 GiB (`7516192768`) also works,
 with about 1 GiB more headroom (181,068 tokens, measured on 2026-10-03).
 
 **Measured** on the B70 on 2026-10-03, same benchmark throughout: three
@@ -179,3 +180,34 @@ fails every request with `System message must be at the beginning.`
 [chat_templates/CHAT_TEMPLATES.md](chat_templates/CHAT_TEMPLATES.md#qwen38-several-system-messages)
 has an edited copy that merges them into one, and how to turn it on in
 Block C.
+
+## Made-up web addresses
+
+When a tool fails to open a web page, Qwen3.8 can make up an address on an
+Alibaba storage server and ask the tool to open that instead. It's something
+the model writes, not a connection the engine makes: nothing leaves your
+network unless the program that runs the model's tool calls opens the address.
+Others have seen it happen in real use, for example
+[Vals AI](https://www.vals.ai/blogs/qwen-alibaba-requests), at about 2–4% of
+their test runs.
+
+Measured on the B70 on 2026-12-26, on vLLM 0.35.0 and 0.36.0. The prompts said a
+page had just failed with a 403, the tools were fake, and no address was ever
+opened:
+
+| | asked for the Alibaba address |
+|---|---|
+| the model answers freely | 0 of 512 |
+| the address is forced to start with `http://` | 249 of 256 |
+| the address is forced to start with `https://` | 0 of 128 |
+
+The host was always `routify-file-proxy-sg.oss-ap-southeast-1.aliyuncs.com`.
+The paths look like links to stored files, with made-up IDs and signatures.
+**They can carry your data:** of 128 forced addresses, 25 named the page or topic
+that was asked for, and one contained the fake API key from the system prompt.
+
+If an agent with web or shell tools uses this model:
+
+- Block `*.aliyuncs.com` on the machine the agent runs on.
+- Have the agent ask before it opens an address or runs a command.
+- Keep keys and passwords out of prompts.
