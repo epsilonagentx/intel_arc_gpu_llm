@@ -164,7 +164,7 @@ server (measured on 2026-12-26).
 |---|---|---|---|---|
 | type | MoE | MoE | dense, with linear-attention layers | MoE, with linear-attention layers |
 | weights on device | 12.87 GiB | 15.76 GiB (`adeepv`) | 17.56 GiB, 18.28 with MTP and an FP8 output layer | 20.86 GiB, 21.74 with MTP |
-| max context | 131,072 | 131,072 (ceiling 162,496 on the B60's 4.25 GiB pin) | 200,000 on the B70 (262,144 native) | 200,000 on the B70 (1,048,576 native) |
+| max context | 131,072 | 262,144 on the B70; 131,072 on the B60 (ceiling 162,496 at its 4.25 GiB pin) | 200,000 on the B70 (262,144 native) | 200,000 on the B70 (1,048,576 native) |
 | reasoning | always on, no off switch | opt-in per request | on by default, a request can turn it off | on by default, a request can turn it off |
 | large cold prompts | linear, fine | **quadratic on Triton — see warning**; fast with Intel attention | fast with Intel attention, slow on Triton | fast, 2.4× Qwen3.8 |
 | image input | no | yes, also with Intel attention | yes, also with Intel attention | yes |
@@ -1003,7 +1003,7 @@ exists but was not created by Docker Compose". That's harmless.
 | Qwen4 doesn't boot, or asks for `trust_remote_code` | `VLLM_REMOTE_CODE_FLAG=--trust-remote-code` is missing; use the whole Block D |
 | Every request to Qwen4 gets a `400` about the chat template | `VLLM_CHAT_TEMPLATE` still names Qwen3.8's template; leave it empty |
 | OOM at boot | KV pin from the other model; `VLLM_KV_CACHE_MEMORY` is absolute and OOMs rather than shrinking |
-| `400` on long prompts | Above the cap: 131,072 in the gpt-oss and gemma-4 blocks, 200,000 in the two Qwen blocks. On gemma-4 the ceiling is 162,496 and costs no VRAM |
+| `400` on long prompts | Above the cap: 131,072 for gpt-oss and for gemma-4 on the B60, 262,144 for gemma-4 on the B70, 200,000 in the two Qwen blocks. On the B60 gemma-4's cap can go up to 162,496, which costs no VRAM |
 | A big prompt seems to hang | Not hung — quadratic prefill on Triton. 9.6k ≈ 26 s, 32k ≈ 5 min, 64.7k ≈ 22 min (B60). Raise your client timeout, or switch on Intel attention |
 | Log warns `prefix-LM bidirectional mask cannot be applied, so image/video inputs will produce incorrect results` | Expected for gemma-4 on Intel attention with images on. Nine test images gave the same answers as on Triton — see [*Images with Intel attention*](GEMMA_4_26B_A4B.md#images-with-intel-attention) |
 | Log warns `max_num_scheduled_tokens is set to 2048` (or 2496) `based on the speculative decoding settings` | Harmless here. vLLM prints it whenever the draft model is on and the per-step budget is under 8192, which is the default only on cards of 70 GiB or more. With 3 draft tokens 2048 still fits 512 requests per step. Don't raise `--max-num-batched-tokens`: it lowers gemma-4's context ceiling |

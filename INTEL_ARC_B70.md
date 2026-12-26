@@ -40,7 +40,7 @@ engine templates is the same on both cards.
 
 | Engine | Model | Context | KV memory | Mode |
 |---|---|---|---|---|
-| `vllm_openai_xpu/` | gemma-4-26B-A4B-it, `adeepv/gemma-4-26B-A4B-it-W4A16-vLLM`, with the draft model | 131,072 | `VLLM_KV_CACHE_MEMORY=11811160064` (11.0 GiB), images on; 10.5 GiB without the draft, text-only | compiled |
+| `vllm_openai_xpu/` | gemma-4-26B-A4B-it, `adeepv/gemma-4-26B-A4B-it-W4A16-vLLM`, with the draft model | 262,144; the measurements below used 131,072 | `VLLM_KV_CACHE_MEMORY=11811160064` (11.0 GiB), images on; 10.5 GiB without the draft, text-only | compiled |
 | `vllm_openai_xpu/` | Qwen3.8-27B, `RedHatAI/Qwen3.8-27B-INT4` | 131,072 | `VLLM_KV_CACHE_MEMORY=8603448832` (8.0 GiB) | compiled |
 | `vllm_openai_xpu/` | Qwen3.8-27B with MTP and an FP8 output layer | 200,000 | `VLLM_KV_CACHE_MEMORY=8603448832` (8.0 GiB) | compiled |
 | `vllm_openai_xpu/` | Qwen4-35B-A3B, `RedHatAI/Qwen4-35B-A3B-MXFP4xFP8`, with MTP | 200,000 | `VLLM_KV_CACHE_MEMORY=6442450944` (6.0 GiB) | compiled |

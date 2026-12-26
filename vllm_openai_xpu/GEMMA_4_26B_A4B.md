@@ -10,7 +10,7 @@ Starting, switching models and the settings every model shares are in
 | Checkpoint | `adeepv/gemma-4-26B-A4B-it-W4A16-vLLM`, int4 group-32, 15.76 GiB |
 | Attention | Intel's kernel (`FLASH_ATTN`), with image input |
 | Speculative decoding | Google's draft model, 3 tokens: 137–156 tok/s on the B70, [about 11% more on vLLM 0.35.0](VLLM_OPENAI_XPU.md#0340--0350) |
-| Context | 131,072; extra context costs almost no memory |
+| Context | 262,144 on the B70, 131,072 on the B60; extra context costs almost no memory |
 | Reasoning | on by default in the `.env.example` block |
 
 > ⚠ **Known issue:** in long coding-agent sessions gemma-4 can get stuck
@@ -78,7 +78,7 @@ When sizing any hybrid model like this, per-token KV figures mislead. Read
 B60). The KV pool is set in bytes, so a given prompt costs the same wherever
 the cap sits. What the cap does control is the longest prompt a client can
 send. A lower cap turns an oversized prompt into a quick `400` instead of tens
-of minutes of prefill on Triton. If you keep 131,072, make sure client
+of minutes of prefill on Triton. With 131,072 or more, make sure client
 timeouts along the whole path allow for it.
 
 ## ⚠ Prefill on Triton is quadratic
