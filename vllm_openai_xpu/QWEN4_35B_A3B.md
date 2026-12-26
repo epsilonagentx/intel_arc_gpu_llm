@@ -196,6 +196,11 @@ second one, one in the middle and one after the user message: all were accepted,
 and the answers followed the instructions in them. Leave `VLLM_CHAT_TEMPLATE`
 empty: vLLM answers 400 when one is set for this model.
 
+The file in [chat_templates/](chat_templates/CHAT_TEMPLATES.md),
+`qwen3_8_merge_system.jinja`, is for Qwen3.8 only. Compose mounts the folder
+for every model, but Qwen4 doesn't load it: with `VLLM_CHAT_TEMPLATE` empty,
+it builds its prompts with its own `encoding_qwen4.py`.
+
 ## Made-up web addresses
 
 Qwen3.8 can invent an Alibaba storage address when a web request fails; see
