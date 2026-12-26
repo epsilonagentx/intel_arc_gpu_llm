@@ -23,11 +23,11 @@ fork, or upstream's own `vllm-openai-xpu`. An optional chat UI (Open WebUI) ship
 as a **separate** Compose project you can bring up alongside it — see *Running
 Open WebUI (optional)* below.
 
-**Currently served: `qwen3.8-27b`** on the upstream engine. The other two
-engines are configured for `gpt-oss-20b`; gemma-4 runs only on upstream, which
-is the sole engine here whose kernels load it. Model names are kept truthful —
-one served id per model — so a swap is visible to downstream clients rather than
-silently changing the model behind a fixed label.
+**Currently served: `qwen4-35b-a3b`** on the upstream engine. The other two
+engines are configured for `gpt-oss-20b`; Qwen4 and gemma-4 run only on
+upstream, which is the sole engine here whose kernels load them. Model names are
+kept truthful — one served id per model — so a swap is visible to downstream
+clients rather than silently changing the model behind a fixed label.
 
 ---
 
@@ -42,9 +42,9 @@ bites. Pick one and start there:
 |---|---|---|---|
 | [`vllm_xpu/`](vllm_xpu/VLLM_XPU.md) | stock `intel/vllm` 0.21.0 | `gpt-oss-20b` | the conservative baseline |
 | [`scaler/`](scaler/SCALER.md) | `intel/llm-scaler-vllm` 0.26.0-b2 | `gpt-oss-20b` | **fastest** for gpt-oss (85.6 tok/s on the B60) |
-| [`vllm_openai_xpu/`](vllm_openai_xpu/VLLM_OPENAI_XPU.md) | `vllm/vllm-openai-xpu` v0.35.0 | `qwen3.8-27b` | **currently live**; the only one that loads gemma-4 |
+| [`vllm_openai_xpu/`](vllm_openai_xpu/VLLM_OPENAI_XPU.md) | `vllm/vllm-openai-xpu` v0.36.0 | `qwen4-35b-a3b` | **currently live**; the only one that loads gemma-4 and Qwen4 |
 
-**One GPU → exactly one engine at a time.** Each needs 13–18 GiB of weights plus
+**One GPU → exactly one engine at a time.** Each needs 13–22 GiB of weights plus
 its KV pool; together they OOM. Every command targets a folder, so you can't
 start two by accident. All three share the Compose project name `llm` on purpose
 so they reuse one weights cache — which is also why you must **never pass
@@ -111,19 +111,21 @@ byte value); all of them, with the measurement log, are in
 
 `vllm_openai_xpu/` runs upstream's own image and is what's live today. It is
 several vLLM minors newer than the others and the only engine here whose kernels
-load gemma-4. Its guide covers the three models it's validated for (gemma-4,
-Qwen3.8-27B and gpt-oss-20b), and gemma-4's prefill trade-off: quadratic on
-Triton, and 16–28× faster with the Intel-attention switch, which keeps image
-input. Speculative decoding speeds up decode on top of that: about
-1.7× for gemma-4 with Google's small draft model, and 2× for Qwen3.8 with its
-own MTP head and an FP8 output layer —
+load gemma-4 and Qwen4. Its guide covers the four models it's validated for
+(gemma-4, Qwen3.8-27B, Qwen4-35B-A3B and gpt-oss-20b), and gemma-4's prefill
+trade-off: quadratic on Triton, and 16–28× faster with the Intel-attention
+switch, which keeps image input. Speculative decoding speeds up decode on top of
+that: about 1.7× for gemma-4 with Google's small draft model, 2× for Qwen3.8
+with its own MTP head and an FP8 output layer, and 1.6× for Qwen4 with its own
+MTP head —
 [vllm_openai_xpu/VLLM_OPENAI_XPU.md](vllm_openai_xpu/VLLM_OPENAI_XPU.md), with a page per model:
-[gemma-4](vllm_openai_xpu/GEMMA_4_26B_A4B.md) and
-[Qwen3.8](vllm_openai_xpu/QWEN3_8_27B.md).
+[gemma-4](vllm_openai_xpu/GEMMA_4_26B_A4B.md),
+[Qwen3.8](vllm_openai_xpu/QWEN3_8_27B.md) and
+[Qwen4](vllm_openai_xpu/QWEN4_35B_A3B.md).
 
 **Benchmark before adopting any of them.** The win has to be measured on your own
 box, and the three sit on **different vLLM bases** (scaler → 0.26.0, stock →
-0.21.0, upstream → 0.35.0), so any difference mixes a fork's optimisations with an
+0.21.0, upstream → 0.36.0), so any difference mixes a fork's optimisations with an
 engine-version gap. Compare at equal `max_tokens`, and discard the first run after
 a cold start or a long idle — otherwise the numbers lie. The hygiene rules are in
 [scaler/SCALER.md](scaler/SCALER.md).
@@ -138,12 +140,13 @@ reasoning-native (gpt-oss) and hybrid-thinking (Qwen3) models are measured
 fairly.
 
 ```bash
-MODEL=gpt-oss-20b ./bench.sh 600                                   # 600 max tokens, default prompt
-MODEL=gpt-oss-20b ./bench.sh 600 "Summarize the French Revolution." # custom prompt
-MODEL=gpt-oss-20b VLLM_ENDPOINT=http://192.168.x.x:8000 ./bench.sh 600  # remote target
+./bench.sh 600                                       # 600 max tokens, default prompt
+./bench.sh 600 "Summarize the French Revolution."    # custom prompt
+VLLM_ENDPOINT=http://192.168.x.x:8000 ./bench.sh 600 # remote target
 ```
 
-- **`MODEL=`** must match `--served-model-name`.
+- **`MODEL=`** is optional: the script asks the engine which model it serves. If
+  you set it, it must match `--served-model-name`.
 - **First positional arg** = `max_tokens` (default 200). Bump to **600+** for
   reasoning models — reasoning eats most of a small budget before any content
   appears.
@@ -158,8 +161,9 @@ content — the right single-stream number for a reasoning-native model. Aggrega
 throughput under concurrent load is much higher; this bench is one-user only.
 
 `bench.sh` has no reasoning-effort knob, so it runs at the model default
-(`medium`). To compare effort levels, hit `/v1/chat/completions` directly with a
-`reasoning_effort` field — see DEVELOPER.md.
+(`medium` for gpt-oss, `high` for Qwen4). To compare effort levels, hit
+`/v1/chat/completions` directly with a `reasoning_effort` field — see
+DEVELOPER.md.
 
 ---
 
@@ -172,15 +176,15 @@ reasoning trace comes through (`message.reasoning`), and tool-calling emits a
 switch between the base and scaler engines.
 
 ```bash
-./smoke.sh                                          # localhost:8000, model gpt-oss-20b
-MODEL=my-model ./smoke.sh                          # after a model swap
+./smoke.sh                                          # localhost:8000, whichever model is served
+MODEL=my-model ./smoke.sh                           # expect this model
 VLLM_ENDPOINT=http://192.168.x.x:8000 ./smoke.sh    # remote target
 ```
 
-- **`MODEL=`** must match `--served-model-name` (default `gpt-oss-20b`).
+- **`MODEL=`** is optional here too, and must match `--served-model-name` if set.
 - **`VLLM_ENDPOINT=`** overrides the endpoint (default `http://localhost:8000`).
 - Exits non-zero if any check fails, so it drops into scripts/CI. The tool-calling
-  check assumes the served model supports tools (gpt-oss and Qwen3 both do).
+  check assumes the served model supports tools (every model listed here does).
 
 ---
 
@@ -224,6 +228,11 @@ Per-family behavior:
   against `--max-model-len`.
 - **Qwen3** — hybrid; thinking on by default, `/no_think` in the user message
   disables it.
+- **Qwen3.8 and Qwen4** — thinking on by default;
+  `"chat_template_kwargs": {"enable_thinking": false}` turns it off.
+  `reasoning_effort` sets how much, but the accepted levels differ: Qwen4 takes
+  `low`, `high` (default) and `xhigh`, see
+  [its page](vllm_openai_xpu/QWEN4_35B_A3B.md#thinking).
 - **gemma-4** — **opt-in, off by default.** Its chat template defaults
   `enable_thinking` to false, so the reasoning field comes back empty until a
   request asks for it: `"chat_template_kwargs": {"enable_thinking": true}`. An

@@ -5,9 +5,9 @@
 # bench.sh (which measures speed, not correctness).
 #
 # Usage:
-#   ./smoke.sh                                   # localhost:8000, model gpt-oss-20b
+#   ./smoke.sh                                   # localhost:8000, whichever model is served
 #   VLLM_ENDPOINT=http://192.168.x.x:8000 ./smoke.sh
-#   MODEL=my-model ./smoke.sh                   # after a model swap
+#   MODEL=my-model ./smoke.sh                   # expect this model
 #   THINKING=1 ./smoke.sh                        # force reasoning ON
 #   THINKING=0 ./smoke.sh                        # assert reasoning can be turned OFF
 #

@@ -116,6 +116,9 @@ usage chunk.
   on the upstream engine instead.
 - **Qwen3.5/3.6-35B-A3B in AWQ**, about 24 GB of weights against ~22.7 GiB
   usable.
+- **Qwen4-35B-A3B in MXFP4 and FP8**: 20.86 GiB of weights without MTP, measured
+  on the B70, leaves too little for a useful KV cache (inferred, not booted
+  here).
 - **gpt-oss-120b**, 60.7 GiB of weights.
 - **Most 27–30B int4 models fit as weights but not as context.** They land at
   14–17 GiB, and their per-token KV cost trades 128k of context down to roughly
