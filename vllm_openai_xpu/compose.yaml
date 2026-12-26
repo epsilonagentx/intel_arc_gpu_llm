@@ -98,6 +98,12 @@ services:
       # Canonical spelling: the log advises --kv-cache-memory, which parses only
       # as an argparse prefix abbreviation. ./VLLM_OPENAI_XPU.md "--kv-cache-memory-bytes"
       - "--kv-cache-memory-bytes=${VLLM_KV_CACHE_MEMORY:-8603448832}"
+      # How the KV cache is stored. `auto` keeps the model's own 16-bit format.
+      # Qwen4 was trained for a 4-bit one, which holds a much longer context:
+      # nvfp4 for the cache and fp8 for its attention index.
+      # ./QWEN4_35B_A3B.md "A 950,000-token context"
+      - "--kv-cache-dtype=${VLLM_KV_CACHE_DTYPE:-auto}"
+      - "--attention-config.indexer_kv_dtype=${VLLM_INDEXER_KV_DTYPE:-auto}"
       # Most requests at once. 256 is vLLM's own default. Qwen3.8 needs 128
       # with graphs: capture wants one linear-attention state block per
       # request, and its 8.0 GiB KV setting holds only 154. Qwen4 runs with 32.

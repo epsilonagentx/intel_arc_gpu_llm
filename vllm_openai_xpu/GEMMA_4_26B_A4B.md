@@ -497,7 +497,7 @@ the model away from copying code exactly, which a coding agent depends on.
    largest. With Intel attention, 129,331 tokens took 51.7 s.
 2. **fp8 KV cache, untested.** Triton accepts it, and the check that would
    reject it applies only to CUDA. It would halve the KV memory; the accuracy
-   cost is unknown. It needs a `--kv-cache-dtype` setting in compose.
+   cost is unknown. `VLLM_KV_CACHE_DTYPE` sets it.
 3. **The draft model on the B60.** Its 0.78 GiB would most likely come out of
    the 4.25 GiB KV setting, which means a lower context cap (inferred, not
    booted).

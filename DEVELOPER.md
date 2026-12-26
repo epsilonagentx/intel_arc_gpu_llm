@@ -125,7 +125,7 @@ behind it:
   gemma-4 and Qwen4. Switching to it changes the served model name, so gateway mappings
   have to change with it.
 - **Why a folder per engine, not a compose profile.** Weights plus KV pool fill
-  most of the card (17–21 GiB of the B60's ~22.7, about 26 GiB of the B70's
+  most of the card (17–21 GiB of the B60's ~22.7, 26–28 GiB of the B70's
   ~30), so no two engines fit at once. Because every
   `up` has to name a folder, you can't start two by accident, and it's always
   explicit which engine is live.

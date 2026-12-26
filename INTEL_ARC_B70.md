@@ -43,7 +43,7 @@ engine templates is the same on both cards.
 | `vllm_openai_xpu/` | gemma-4-26B-A4B-it, `adeepv/gemma-4-26B-A4B-it-W4A16-vLLM`, with the draft model | 262,144; the measurements below used 131,072 | `VLLM_KV_CACHE_MEMORY=11811160064` (11.0 GiB), images on; 10.5 GiB without the draft, text-only | compiled |
 | `vllm_openai_xpu/` | Qwen3.8-27B, `RedHatAI/Qwen3.8-27B-INT4` | 131,072 | `VLLM_KV_CACHE_MEMORY=8603448832` (8.0 GiB) | compiled |
 | `vllm_openai_xpu/` | Qwen3.8-27B with MTP and an FP8 output layer | 200,000 | `VLLM_KV_CACHE_MEMORY=8603448832` (8.0 GiB) | compiled |
-| `vllm_openai_xpu/` | Qwen4-35B-A3B, `RedHatAI/Qwen4-35B-A3B-MXFP4xFP8`, with MTP | 200,000 | `VLLM_KV_CACHE_MEMORY=6442450944` (6.0 GiB) | compiled |
+| `vllm_openai_xpu/` | Qwen4-35B-A3B, `RedHatAI/Qwen4-35B-A3B-MXFP4xFP8`, with MTP | 950,000 | `VLLM_KV_CACHE_MEMORY=6979321856` (6.5 GiB), as a 4-bit cache | compiled |
 | `scaler/` | Qwen3.8-27B, int4 at load | 98,304 | `--gpu-memory-utilization 0.90`, no byte value | eager |
 | `vllm_openai_xpu/` | gpt-oss-20b | — | not measured | — |
 | `scaler/` | gpt-oss-20b | — | not measured | — |
@@ -138,8 +138,8 @@ log says 2.88×. See
 [*Context is nearly free*](vllm_openai_xpu/GEMMA_4_26B_A4B.md#context-is-nearly-free--the-kv-formula).
 
 **XPU graphs are on from vLLM 0.31.0, and they fit.** Capture takes 0.31 GiB
-for gemma-4, 0.96 to 1.16 GiB for Qwen3.8 and 0.42 GiB for Qwen4, next to the KV settings above, and
-makes gemma-4 decode about 8% faster after a long prompt. Qwen3.8 needs
+for gemma-4, 0.96 to 1.16 GiB for Qwen3.8 and 0.16 GiB for Qwen4, next to the
+KV settings above, and makes gemma-4 decode about 8% faster after a long prompt. Qwen3.8 needs
 `VLLM_MAX_NUM_SEQS=128` for the capture. On 0.30.0, with graphs off, the GPU
 was already 99–100% busy during decode, which is why short prompts barely
 change. The version comparisons are in
@@ -203,9 +203,9 @@ at once. How to set it up is in
 
 ## Measured: Qwen4-35B-A3B on the upstream engine
 
-`vllm/vllm-openai-xpu:v0.36.0`, `RedHatAI/Qwen4-35B-A3B-MXFP4xFP8`, 200,000
-context, the 6.0 GiB setting, MTP with 2 draft tokens, compiled mode, thinking
-off, 512-token answers (2026-12-26). Qwen3.8-27B ran the same script on the same
+`vllm/vllm-openai-xpu:v0.36.0`, `RedHatAI/Qwen4-35B-A3B-MXFP4xFP8`, a 16-bit KV
+cache of 6.0 GiB, 200,000 context, MTP with 2 draft tokens, compiled mode,
+thinking off, 512-token answers (2026-12-26). Qwen3.8-27B ran the same script on the same
 day with its own settings:
 
 | | Qwen4-35B-A3B | Qwen3.8-27B |
@@ -218,7 +218,15 @@ day with its own settings:
 | 29,300-token cold prompt: first token | **9.1 s** | 22.0 s |
 
 A 192,566-token prompt together with four other requests fit in memory and was
-answered correctly. The model's 19 GiB n-gram table stays on disk, and the
+answered correctly.
+
+**With the 4-bit KV cache**, which the setting above uses, 6.5 GiB holds 972,329
+tokens (1.02× at 950,000) at about the same speed. A 930,477-token prompt took
+325 s to read and got 19 of 20 lookups right. The card is nearly full: 32,100 of
+32,656 MiB with text, up to 32,616 with images. See
+[*A 950,000-token context*](vllm_openai_xpu/QWEN4_35B_A3B.md#a-950000-token-context).
+
+The model's 19 GiB n-gram table stays on disk, and the
 engine used about 8 GiB of host RAM. The runs without MTP and with 3 draft
 tokens are in
 [vllm_openai_xpu/QWEN4_35B_A3B.md](vllm_openai_xpu/QWEN4_35B_A3B.md#speculative-decoding).
@@ -251,7 +259,7 @@ A model is listed once it has actually booted and served requests on this card.
 | gemma-4-26B-A4B-it | `reinforce20001/gemma4-26b-a4b-it-qat-w4a16-ct` | int4 W4A16, group-32 | 16.82 GiB | `vllm_openai_xpu` | 131,072 | 68.4–69.9 tok/s on Triton |
 | Qwen3.8-27B | `RedHatAI/Qwen3.8-27B-INT4` | int4 W4A16, group-128 | 17.56 GiB | `vllm_openai_xpu` | 131,072 | 32.9 tok/s with Intel attention, 29.7 on Triton |
 | Qwen3.8-27B | the same, output layer converted to FP8 as it loads (`VLLM_QUANTIZATION_CONFIG`) | int4 W4A16, FP8 output layer | 18.28 GiB with MTP | `vllm_openai_xpu` | 200,000 | 65.7 tok/s greedy with MTP (3 drafts) |
-| Qwen4-35B-A3B | `RedHatAI/Qwen4-35B-A3B-MXFP4xFP8` | MXFP4 experts, FP8 for most other layers | 21.74 GiB with MTP | `vllm_openai_xpu` | 200,000 | 111 tok/s greedy with MTP (2 drafts), 70 without |
+| Qwen4-35B-A3B | `RedHatAI/Qwen4-35B-A3B-MXFP4xFP8` | MXFP4 experts, FP8 for most other layers | 21.74 GiB with MTP | `vllm_openai_xpu` | 950,000 | 111 tok/s greedy with MTP (2 drafts), 70 without |
 | Qwen3.8-27B | `Qwen/Qwen3.8-27B` | int4 at load (`sym_int4`) | 17.83 GiB | `scaler` | 98,304 | 28.7 tok/s |
 
 ## Not measured yet

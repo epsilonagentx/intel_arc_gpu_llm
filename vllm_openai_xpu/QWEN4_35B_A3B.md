@@ -9,7 +9,7 @@ settings every model shares are in [VLLM_OPENAI_XPU.md](VLLM_OPENAI_XPU.md).
 | Checkpoint | `RedHatAI/Qwen4-35B-A3B-MXFP4xFP8`, 21.74 GiB on the card with MTP |
 | Needs | vLLM 0.36.0 or newer, about 41 GB of disk, `--trust-remote-code` |
 | Speculative decoding | its own MTP head, 2 tokens: 111 tok/s greedy on the B70 |
-| Context | 200,000 in the `.env.example` block; 1,048,576 native |
+| Context | 950,000 in the `.env.example` block, with a 4-bit KV cache; 1,048,576 native |
 | Reasoning | on by default, at effort `high` |
 | Image input | works |
 
@@ -22,10 +22,12 @@ as fast. Whether its answers are as good in real work hasn't been compared.
 - [Checkpoint](#checkpoint)
 - [The n-gram table](#the-n-gram-table)
 - [It runs Python from the model repo](#it-runs-python-from-the-model-repo)
+- [A 950,000-token context](#a-950000-token-context)
 - [Speculative decoding](#speculative-decoding)
 - [Measured against Qwen3.8-27B](#measured-against-qwen38-27b)
 - [What the log shows](#what-the-log-shows)
 - [Thinking](#thinking)
+- [Sampling](#sampling)
 - [System messages](#system-messages)
 - [Made-up web addresses](#made-up-web-addresses)
 - [Not tested](#not-tested)
@@ -97,11 +99,73 @@ or starts another program. A new upload can change them, which is why Block D
 names a commit instead of `main`. Read them again before you change it. Only
 Block D sets this flag, and no other model here needs it.
 
+## A 950,000-token context
+
+Qwen4 was trained to work with a 4-bit KV cache as well as the usual 16-bit one.
+The same memory then holds about 3.6 times as many tokens. Block D turns it on:
+
+```dotenv
+VLLM_KV_CACHE_DTYPE=nvfp4
+VLLM_INDEXER_KV_DTYPE=fp8
+VLLM_KV_CACHE_MEMORY=6979321856
+VLLM_MAX_MODEL_LEN=950000
+```
+
+The second line is the format of the small index its full-attention layers use to
+find their way in the cache. Red Hat's model card and vLLM's recipe for Qwen4
+both use this pair.
+
+Measured on the B70 on 2026-12-26, same script on both, MTP with 2 tokens:
+
+| | 16-bit cache | **4-bit cache** |
+|---|---|---|
+| KV setting | 6.0 GiB | 6.5 GiB |
+| KV pool | 247,804 tokens | **972,329 tokens** |
+| context limit | 200,000 | **950,000** |
+| decode, temperature 0, four essays | 85.6–94.0 tok/s | 85.9–96.5 |
+| decode, sampling | 85.7, 86.7 tok/s | 84.3, 88.6 |
+| 6 requests at once | 390 tok/s | 370 |
+| first token, 27,845-token cold prompt | 7.9 s | 9.2 s |
+| the same prompt sent again | 0.25 s | 0.52 s |
+| maths questions, thinking on | 16 of 16 | 16 of 16 |
+
+These essays decode slower than the prompts behind the 111 tok/s below, so
+compare the two columns with each other only.
+
+**Finding things in a long prompt.** The prompt was a long list of people's
+locker numbers, old and current ones mixed, and the model had to give the
+current number of 20 people:
+
+| Prompt | 16-bit: right, first token | 4-bit: right, first token |
+|---|---|---|
+| 28,808 tokens | 20 of 20, 8.1 s | 20 of 20, 8.6 s |
+| 95,603 tokens | 20 of 20, 30.1 s | 20 of 20, 28.6 s |
+| 181,556 tokens | 20 of 20, 64.7 s | 20 of 20, 55.1 s |
+| 238,850 tokens | over the limit | 20 of 20, 73.1 s |
+| 930,477 tokens | over the limit | 19 of 20, 325 s |
+
+The one miss gave the number of another person with the same first name. It's a
+single run, so don't rely on perfect recall at that length.
+
+- **The long wait comes once.** A follow-up question in the 930,000-token
+  conversation started after 0.8 s, because the text was still in the cache.
+- **One conversation of that length fills the pool.** Another large request can
+  push it out, and the next question then reads everything again.
+- **Card memory is nearly full.** Text alone peaked at 32,100 of 32,656 MiB.
+  With images it reached 32,616, but nothing failed: eight 4K images, a
+  181,556-token prompt and four text requests at once were all answered
+  correctly, and the memory went down again afterwards.
+- **Change the last two lines together.** The boot fails when the context limit
+  is larger than the KV pool.
+
+To go back to the 16-bit cache, set both formats to `auto`,
+`VLLM_KV_CACHE_MEMORY=6442450944` and `VLLM_MAX_MODEL_LEN=200000`.
+
 ## Speculative decoding
 
 The checkpoint ships a small draft head (MTP) that guesses the next tokens, and
 the main model checks them in one step. Measured on the B70 on 2026-12-26 with
-vLLM 0.36.0:
+vLLM 0.36.0 and the 16-bit KV cache:
 
 | | no MTP | **MTP, 2 tokens** | MTP, 3 tokens |
 |---|---|---|---|
@@ -120,8 +184,8 @@ is a single run.
 ## Measured against Qwen3.8-27B
 
 Same card, same day, same script, vLLM 0.36.0, each model with its
-`.env.example` block. Four 512-token answers at temperature 0 and two with
-sampling, thinking off:
+`.env.example` block, Qwen4 still with the 16-bit KV cache and 200,000 context.
+Four 512-token answers at temperature 0 and two with sampling, thinking off:
 
 | | Qwen3.8-27B | Qwen4-35B-A3B |
 |---|---|---|
@@ -134,9 +198,9 @@ sampling, thinking off:
 | KV pool | 215,384 tokens (1.08×) | 247,804 tokens (1.24×) |
 | start to ready | about 90 s | 133 s |
 
-**Long prompts fit.** A 192,566-token prompt with a hidden code, sent together
-with four 600-token requests, came back with the right code in 139 s, without
-running out of memory.
+**Long prompts next to other requests.** A 192,566-token prompt with a hidden
+code, sent together with four 600-token requests, came back with the right code
+in 139 s, without running out of memory.
 
 **Correctness.** Seven checks with known answers passed without MTP and with 3
 draft tokens: two images, arithmetic, primes, a word problem, French, and a code
@@ -151,7 +215,7 @@ A `Backends selected for …` table lists the kernel of every layer type:
 |---|---|
 | 40 expert layers | `XPUExpertsMxFp4 [w=mxfp4, a=none]` |
 | FP8 layers | `XPUW8A16Fp8LinearKernel` |
-| 10 full-attention layers | `QWEN4_EXP_QSA_TRITON` |
+| 10 full-attention layers | `QWEN4_EXP_QSA_TRITON [kv_cache=nvfp4]`, the 4-bit cache |
 | 30 linear-attention layers | `GDN_ATTN` |
 | experts of the MTP head | `TritonExperts` |
 
@@ -188,6 +252,19 @@ What each level is for comes from
   reason: with an effort set on the server, a request that turns thinking off
   could fail. That case wasn't tested.
 
+## Sampling
+
+What Qwen recommends, from its model card and vLLM's recipe:
+
+| | temperature | top_p | top_k | presence_penalty |
+|---|---|---|---|---|
+| thinking on | 1.0 | 0.95 | 20 | – |
+| thinking off | 0.7 | 0.8 | 20 | 1.5 |
+
+The first row is what the engine uses when a request sets nothing, because it's
+in the model's `generation_config.json`. With thinking off, the client has to
+send the second row itself.
+
 ## System messages
 
 Qwen4 takes several system messages, anywhere in the conversation, so it needs
@@ -213,5 +290,7 @@ that can open web pages or run commands.
 
 - Answer quality against Qwen3.8 or gemma-4 in real work.
 - The n-gram table in host RAM instead of on disk.
-- A KV setting above 6 GiB, or a context above 200,000.
+- The full 1,048,576 tokens. By calculation it needs a KV setting of about
+  6.95 GiB, which leaves almost nothing free on the B70.
+- Answer quality with the 4-bit KV cache beyond the maths and recall tests above.
 - The Arc Pro B60. 21.74 GiB of weights leaves almost nothing of its 24 GB.

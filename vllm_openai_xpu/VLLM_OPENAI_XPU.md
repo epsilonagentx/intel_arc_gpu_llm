@@ -31,10 +31,10 @@ rather than a measurement, it says so.
 |---|---|
 | GPU | Arc Pro B70 |
 | Image | `vllm/vllm-openai-xpu:v0.36.0` |
-| XPU graphs | on, the default since 0.31.0 (0.42 GiB for Qwen4) |
+| XPU graphs | on, the default since 0.31.0 (0.16 GiB for Qwen4) |
 | Model served | `Qwen4-35B-A3B`, offline MXFP4 and FP8, held at one commit because it runs Python from the model's repo — see [*Checkpoint*](QWEN4_35B_A3B.md#checkpoint) |
-| Context | 200,000 |
-| KV pool | 247,804 tokens = 1.24× concurrency, from a 6.0 GiB `VLLM_KV_CACHE_MEMORY` pin |
+| Context | 950,000 |
+| KV pool | 972,329 tokens = 1.02× concurrency, 4-bit, from a 6.5 GiB `VLLM_KV_CACHE_MEMORY` pin — see [*A 950,000-token context*](QWEN4_35B_A3B.md#a-950000-token-context) |
 | N-gram table | 19 GiB, read from the model files on disk — see [*The n-gram table*](QWEN4_35B_A3B.md#the-n-gram-table) |
 | Speculative decoding | on, Qwen4's own MTP head with 2 tokens: about 1.6× faster decode — see [*Speculative decoding*](QWEN4_35B_A3B.md#speculative-decoding) |
 | Reasoning | on by default, at the model's own default effort, `high`; a request can change the effort or turn it off — see [*Thinking*](QWEN4_35B_A3B.md#thinking) |
@@ -127,6 +127,8 @@ the ones whose wrong value breaks the boot or quietly makes things worse.
 | `VLLM_TOOL_CALL_PARSER` | Model-family specific, same quiet failure mode |
 | `VLLM_MAX_MODEL_LEN` **!** | Context window; must fit VRAM after weights |
 | `VLLM_KV_CACHE_MEMORY` **!** | KV pool in **absolute bytes**; overrides util, skips profiling, and OOMs rather than shrinking |
+| `VLLM_KV_CACHE_DTYPE` | How the KV cache is stored. `auto` (default) keeps the model's own 16-bit format. Qwen4's block sets `nvfp4`, a 4-bit format it was trained for, which holds about 3.6 times as many tokens in the same memory ([QWEN4_35B_A3B.md](QWEN4_35B_A3B.md#a-950000-token-context)). Not tested with the other models |
+| `VLLM_INDEXER_KV_DTYPE` | The format of the index Qwen4's full-attention layers keep next to the cache: `fp8` in Qwen4's block, `auto` (default) in the others |
 | `VLLM_EAGER_FLAG` **!** | `--enforce-eager` (required by gpt-oss's 8.0 GiB B60 pin) or `--no-enforce-eager` (gemma-4 and both Qwen models, measured fine). Passed whole — `--enforce-eager=False` does not parse |
 | `VLLM_DEFAULT_CHAT_TEMPLATE_KWARGS` | Server-side chat-template defaults. The gemma-4 block sets `{"enable_thinking":true}`, which turns reasoning on for every request; `null` leaves it to each request. Qwen3.8's block writes out `{"reasoning_effort":"xhigh"}`, its template's own default, so it's easy to change to `medium` or `low`. Qwen4's sets `null`: with an effort set here, a request that turns thinking off could fail ([QWEN4_35B_A3B.md](QWEN4_35B_A3B.md#thinking)) |
 | `VLLM_CHAT_TEMPLATE` | A chat template to use instead of the model's own, as a path inside the container. Empty (default) keeps the model's. Qwen3.8's block points it at an edited copy in `chat_templates/` that merges several system messages into one ([CHAT_TEMPLATES.md](chat_templates/CHAT_TEMPLATES.md)). Must be empty for Qwen4, which answers 400 while a template is set |
@@ -171,7 +173,7 @@ server (measured on 2026-12-26).
 |---|---|---|---|---|
 | type | MoE | MoE | dense, with linear-attention layers | MoE, with linear-attention layers |
 | weights on device | 12.87 GiB | 15.76 GiB (`adeepv`) | 17.56 GiB, 18.28 with MTP and an FP8 output layer | 20.86 GiB, 21.74 with MTP |
-| max context | 131,072 | 262,144 on the B70; 131,072 on the B60 (ceiling 162,496 at its 4.25 GiB pin) | 200,000 on the B70 (262,144 native) | 200,000 on the B70 (1,048,576 native) |
+| max context | 131,072 | 262,144 on the B70; 131,072 on the B60 (ceiling 162,496 at its 4.25 GiB pin) | 200,000 on the B70 (262,144 native) | 950,000 on the B70 with a 4-bit KV cache (1,048,576 native) |
 | reasoning | always on, no off switch | opt-in per request | on by default, a request can turn it off | on by default, a request can turn it off |
 | large cold prompts | linear, fine | **quadratic on Triton — see warning**; fast with Intel attention | fast with Intel attention, slow on Triton | fast, 2.4× Qwen3.8 |
 | image input | no | yes, also with Intel attention | yes, also with Intel attention | yes |
@@ -220,6 +222,8 @@ VLLM_REASONING_PARSER=openai_gptoss \
 VLLM_TOOL_CALL_PARSER=openai \
 VLLM_MAX_MODEL_LEN=131072 \
 VLLM_KV_CACHE_MEMORY=8603448832 \
+VLLM_KV_CACHE_DTYPE=auto \
+VLLM_INDEXER_KV_DTYPE=auto \
 VLLM_EAGER_FLAG=--enforce-eager \
 VLLM_DEFAULT_CHAT_TEMPLATE_KWARGS=null \
 VLLM_CHAT_TEMPLATE= \
@@ -250,6 +254,8 @@ VLLM_REASONING_PARSER=qwen3 \
 VLLM_TOOL_CALL_PARSER=qwen3_coder \
 VLLM_MAX_MODEL_LEN=200000 \
 VLLM_KV_CACHE_MEMORY=8603448832 \
+VLLM_KV_CACHE_DTYPE=auto \
+VLLM_INDEXER_KV_DTYPE=auto \
 VLLM_EAGER_FLAG=--no-enforce-eager \
 VLLM_DEFAULT_CHAT_TEMPLATE_KWARGS='{"reasoning_effort":"xhigh"}' \
 VLLM_CHAT_TEMPLATE=/opt/chat-templates/qwen3_8_merge_system.jinja \
@@ -276,8 +282,10 @@ VLLM_MODEL_REVISION=13888cda94277889a5c60ac5a555e91f782bf06c \
 VLLM_SERVED_MODEL_NAME=qwen4-35b-a3b \
 VLLM_REASONING_PARSER=qwen4 \
 VLLM_TOOL_CALL_PARSER=qwen4 \
-VLLM_MAX_MODEL_LEN=200000 \
-VLLM_KV_CACHE_MEMORY=6442450944 \
+VLLM_MAX_MODEL_LEN=950000 \
+VLLM_KV_CACHE_MEMORY=6979321856 \
+VLLM_KV_CACHE_DTYPE=nvfp4 \
+VLLM_INDEXER_KV_DTYPE=fp8 \
 VLLM_EAGER_FLAG=--no-enforce-eager \
 VLLM_DEFAULT_CHAT_TEMPLATE_KWARGS=null \
 VLLM_CHAT_TEMPLATE= \
@@ -537,7 +545,8 @@ and the old `VLLM_XPU_ENABLE_XPU_GRAPH` switch is gone (the log calls it an
 unknown variable if it's still set). On the B70 they fit next to each model's
 KV setting: 0.74 GiB for gemma-4 on 0.31.0 and 0.31 GiB on 0.32.0; 0.96 GiB
 for Qwen3.8 on 0.31.0 through 0.33.0, 1.06 GiB on 0.34.0 and 1.16 GiB on
-0.35.0 and 0.36.0; 0.42 GiB for Qwen4 on 0.36.0. They make gemma-4 decode about
+0.35.0 and 0.36.0; for Qwen4 on 0.36.0, 0.42 GiB with a 16-bit KV cache and
+0.16 GiB with the 4-bit one. They make gemma-4 decode about
 8% faster after a long prompt and change little else (see *0.30.0 → 0.31.0* below). Qwen3.8 needs
 `VLLM_MAX_NUM_SEQS=128` for the capture to fit. On 0.30.0 graphs gave only
 +0.5% on the B60 for 1.54 GiB, and at 131,072 context they didn't fit there;
@@ -1014,7 +1023,7 @@ exists but was not created by Docker Compose". That's harmless.
 | Qwen4 doesn't boot, or asks for `trust_remote_code` | `VLLM_REMOTE_CODE_FLAG=--trust-remote-code` is missing; use the whole Block D |
 | Every request to Qwen4 gets a `400` about the chat template | `VLLM_CHAT_TEMPLATE` still names Qwen3.8's template; leave it empty |
 | OOM at boot | KV pin from the other model; `VLLM_KV_CACHE_MEMORY` is absolute and OOMs rather than shrinking |
-| `400` on long prompts | Above the cap: 131,072 for gpt-oss and for gemma-4 on the B60, 262,144 for gemma-4 on the B70, 200,000 in the two Qwen blocks. On the B60 gemma-4's cap can go up to 162,496, which costs no VRAM |
+| `400` on long prompts | Above the cap: 131,072 for gpt-oss and for gemma-4 on the B60, 262,144 for gemma-4 on the B70, 200,000 for Qwen3.8, 950,000 for Qwen4. On the B60 gemma-4's cap can go up to 162,496, which costs no VRAM |
 | A big prompt seems to hang | Not hung — quadratic prefill on Triton. 9.6k ≈ 26 s, 32k ≈ 5 min, 64.7k ≈ 22 min (B60). Raise your client timeout, or switch on Intel attention |
 | Log warns `prefix-LM bidirectional mask cannot be applied, so image/video inputs will produce incorrect results` | Expected for gemma-4 on Intel attention with images on. Nine test images gave the same answers as on Triton — see [*Images with Intel attention*](GEMMA_4_26B_A4B.md#images-with-intel-attention) |
 | Log warns `max_num_scheduled_tokens is set to 2048` (or 2496) `based on the speculative decoding settings` | Harmless here. vLLM prints it whenever the draft model is on and the per-step budget is under 8192, which is the default only on cards of 70 GiB or more. With 3 draft tokens 2048 still fits 512 requests per step. Don't raise `--max-num-batched-tokens`: it lowers gemma-4's context ceiling |
