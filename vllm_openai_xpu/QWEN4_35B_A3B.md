@@ -26,6 +26,7 @@ are as good in real work hasn't been compared.
 - [Measured against Qwen3.8-27B](#measured-against-qwen38-27b)
 - [What the log shows](#what-the-log-shows)
 - [Thinking](#thinking)
+- [System messages](#system-messages)
 - [Made-up web addresses](#made-up-web-addresses)
 - [Not tested](#not-tested)
 
@@ -163,19 +164,37 @@ own kernel, which runs on Triton.
 
 ## Thinking
 
-Qwen4 thinks before it answers. A request turns that off with
-`"chat_template_kwargs": {"enable_thinking": false}`.
+Qwen4 thinks before it answers. `reasoning_effort` in the request sets how much.
+Every value was sent to v0.36.0 on the B70 on 2026-12-26:
 
-The effort levels are `low`, `high` (the default), `xhigh` and `off`. The
-following is read from the model's `encoding_qwen4.py` and the v0.36.0 source,
-not tested here:
+| `reasoning_effort` | Result |
+|---|---|
+| `low` | works: fast answers with minimal thinking |
+| `high` | works: common tasks, and the default |
+| `xhigh` | works: complex tasks where quality matters most |
+| `none` | works: thinking is off |
+| `off` | 400: Qwen's model card lists it, but vLLM's API doesn't accept the word |
+| `medium`, `minimal`, `max` | 400: Qwen4 doesn't have them |
 
-- `medium`, which Qwen3.8 accepts, is an error.
-- An effort together with `enable_thinking: false` is an error too. That's why
-  Block D leaves `VLLM_DEFAULT_CHAT_TEMPLATE_KWARGS` at `null`: with a server-side
-  effort, a request that turns thinking off could fail.
-- Several system messages are fine, so it needs no edited chat template. Leave
-  `VLLM_CHAT_TEMPLATE` empty: vLLM answers 400 when one is set for this model.
+What each level is for comes from
+[Qwen's model card](https://huggingface.co/Qwen/Qwen4-35B-A3B).
+
+- **Coming from Qwen3.8**, it's the other way round: Qwen3.8 accepts `medium`
+  and rejects `high`. A client or gateway that sends `medium` needs `high` or
+  `low` here.
+- **`"chat_template_kwargs": {"enable_thinking": false}`** turns thinking off as
+  well. Together with an effort level it's a 400, so send one or the other.
+- **Block D leaves `VLLM_DEFAULT_CHAT_TEMPLATE_KWARGS` at `null`** for that
+  reason: with an effort set on the server, a request that turns thinking off
+  could fail. That case wasn't tested.
+
+## System messages
+
+Qwen4 takes several system messages, anywhere in the conversation, so it needs
+no edited chat template. Tested the same day with two at the start, an empty
+second one, one in the middle and one after the user message: all were accepted,
+and the answers followed the instructions in them. Leave `VLLM_CHAT_TEMPLATE`
+empty: vLLM answers 400 when one is set for this model.
 
 ## Made-up web addresses
 
