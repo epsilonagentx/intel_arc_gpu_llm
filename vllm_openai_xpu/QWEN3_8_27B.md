@@ -42,8 +42,8 @@ pre-quantized one. For a dense model the XPU kernel takes symmetric or
 asymmetric int4 with any group size that's a multiple of 32, which most int4
 builds on Hugging Face meet. Check `quantization_config` before trying another.
 
-Compose doesn't pin a revision, so a new upload to that repo loads on the next
-boot. The measured one is `91bd022d5b49442a868bc35008f6c21e1860edfa`.
+Block C sets `VLLM_MODEL_REVISION=main`, so a new upload to that repo loads on
+the next boot. The measured one is `91bd022d5b49442a868bc35008f6c21e1860edfa`.
 
 ## Intel attention, with images
 

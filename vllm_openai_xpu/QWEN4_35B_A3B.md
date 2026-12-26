@@ -50,8 +50,18 @@ booted:
 | NVFP4 | no: vLLM has no Intel kernel for NVFP4 weights |
 | FP8 and the original BF16 | no: too big for 32 GB |
 
-Compose doesn't pin a revision, so a new upload to that repo loads on the next
-boot. The measured one is `13888cda94277889a5c60ac5a555e91f782bf06c`.
+Block D holds the repo at the commit that was measured, so a new upload doesn't
+load by itself:
+
+```dotenv
+VLLM_MODEL_REVISION=13888cda94277889a5c60ac5a555e91f782bf06c
+```
+
+vLLM loads the MTP head as a second model with its own `revision`. Without one
+it takes the newest upload, so Block D passes the commit in
+`VLLM_SPECULATIVE_CONFIG` as well. To move to a newer upload, read its Python
+files first (*It runs Python from the model repo* below), then change that one
+line; the other one follows it.
 
 ## The n-gram table
 
@@ -81,10 +91,10 @@ VLLM_REMOTE_CODE_FLAG=--trust-remote-code
 ```
 
 That runs whatever Python the repo holds, inside the container, at every boot.
-In the revision above there are four `.py` files; none opens a network
-connection or starts another program. A new upload can change them, so read them
-again when the revision changes. Only Block D sets this flag, and no other model
-here needs it.
+At the pinned commit there are four `.py` files; none opens a network connection
+or starts another program. A new upload can change them, which is why Block D
+names a commit instead of `main`. Read them again before you change it. Only
+Block D sets this flag, and no other model here needs it.
 
 ## Speculative decoding
 

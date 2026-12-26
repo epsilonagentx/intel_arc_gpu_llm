@@ -79,6 +79,10 @@ services:
     # them off. ./VLLM_OPENAI_XPU.md "Performance"
     command:
       - "${VLLM_MODEL:-openai/gpt-oss-20b}"
+      # Version of the model repo: a branch, tag or commit. `main` is the newest
+      # upload. Qwen4 is held at one commit, because its Python files run at
+      # boot. ./QWEN4_35B_A3B.md "Checkpoint"
+      - "--revision=${VLLM_MODEL_REVISION:-main}"
       - "--host=0.0.0.0"
       - "--port=8000"
       - "--max-model-len=${VLLM_MAX_MODEL_LEN:-131072}"

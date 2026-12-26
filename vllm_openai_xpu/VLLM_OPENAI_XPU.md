@@ -115,6 +115,7 @@ the ones whose wrong value breaks the boot or quietly makes things worse.
 | Variable | What it sets |
 |----------|--------------|
 | `VLLM_MODEL` | Hugging Face repo ID, or a local folder inside the container |
+| `VLLM_MODEL_REVISION` | Which version of that repo to load: a branch, tag or commit. `main` (default) is the newest upload, checked at every boot. Qwen4's block names one commit, because its Python files run at boot ([QWEN4_35B_A3B.md](QWEN4_35B_A3B.md#checkpoint)). A commit exists only in its own repo, so the other blocks set `main` |
 | `VLLM_SERVED_MODEL_NAME` | The id clients call it by — see *Model names and clients* |
 | `VLLM_REASONING_PARSER` | Model-family specific; wrong value = empty reasoning, **not** a crash |
 | `VLLM_TOOL_CALL_PARSER` | Model-family specific, same quiet failure mode |
@@ -206,6 +207,7 @@ cd vllm_openai_xpu
 docker compose down
 
 VLLM_MODEL=openai/gpt-oss-20b \
+VLLM_MODEL_REVISION=main \
 VLLM_SERVED_MODEL_NAME=gpt-oss-20b \
 VLLM_REASONING_PARSER=openai_gptoss \
 VLLM_TOOL_CALL_PARSER=openai \
@@ -235,6 +237,7 @@ cd vllm_openai_xpu
 docker compose down
 
 VLLM_MODEL=RedHatAI/Qwen3.8-27B-INT4 \
+VLLM_MODEL_REVISION=main \
 VLLM_SERVED_MODEL_NAME=qwen3.8-27b \
 VLLM_REASONING_PARSER=qwen3 \
 VLLM_TOOL_CALL_PARSER=qwen3_coder \
@@ -262,6 +265,7 @@ cd vllm_openai_xpu
 docker compose down
 
 VLLM_MODEL=RedHatAI/Qwen4-35B-A3B-MXFP4xFP8 \
+VLLM_MODEL_REVISION=13888cda94277889a5c60ac5a555e91f782bf06c \
 VLLM_SERVED_MODEL_NAME=qwen4-35b-a3b \
 VLLM_REASONING_PARSER=qwen4 \
 VLLM_TOOL_CALL_PARSER=qwen4 \
@@ -273,7 +277,7 @@ VLLM_CHAT_TEMPLATE= \
 VLLM_ATTN_BACKEND=auto \
 VLLM_TEXT_ONLY_FLAG=--no-language-model-only \
 VLLM_MAX_NUM_SEQS=32 \
-VLLM_SPECULATIVE_CONFIG='{"method":"mtp","num_speculative_tokens":2,"index_share_for_mtp_iteration":true}' \
+VLLM_SPECULATIVE_CONFIG='{"method":"mtp","num_speculative_tokens":2,"index_share_for_mtp_iteration":true,"revision":"13888cda94277889a5c60ac5a555e91f782bf06c"}' \
 VLLM_QUANTIZATION_CONFIG=None \
 VLLM_ENGRAM_CONFIG='{"disk_offload":true}' \
 VLLM_REMOTE_CODE_FLAG=--trust-remote-code \
