@@ -122,7 +122,7 @@ behind it:
   for gpt-oss-20b. `scaler/` (Intel's B-series fork, `llm-scaler-vllm`) is the
   fastest for gpt-oss-20b, at 85.6 tok/s against 83.1 on upstream (B60).
   `vllm_openai_xpu/` (upstream's own XPU image) is the only engine that loads
-  gemma-4. Switching to it changes the served model name, so gateway mappings
+  gemma-4 and Qwen4. Switching to it changes the served model name, so gateway mappings
   have to change with it.
 - **Why a folder per engine, not a compose profile.** Weights plus KV pool fill
   most of the card (17–21 GiB of the B60's ~22.7, about 26 GiB of the B70's
@@ -170,6 +170,10 @@ about quantization:
   `quantization_config.config_groups.*.weights.group_size` before downloading
   any MoE checkpoint. The `adeepv` checkpoint is Google's own QAT weights
   repacked into compressed-tensors format.
+- **Qwen4-35B-A3B runs as MXFP4 with FP8**, from vLLM 0.36.0 on, and needs a
+  B70. NVFP4 builds don't load, because vLLM has no Intel kernel for them, and
+  the FP8 and BF16 builds are too big for 32 GB. See
+  [QWEN4_35B_A3B.md](vllm_openai_xpu/QWEN4_35B_A3B.md#checkpoint).
 - **Qwen3 dense ran as AWQ.** The official FP8 weights hit an XPU bug (see
   *Quantization*).
 - **Fresher models are a swap, not only a RAG problem.** gpt-oss-20b's
@@ -177,4 +181,4 @@ about quantization:
   about 16 GiB with room for 131,072 tokens of context, so RAG is no longer the
   only way to get fresher knowledge. Some fresher MoEs don't fit a B60 — e.g.
   Qwen3.5/3.6-35B-A3B AWQ is ≈ 24 GB against ~22.7 GiB usable. A B70 has room
-  for them, though none has been tried yet.
+  for them: Qwen4-35B-A3B, a newer MoE of that size, runs there at 21.74 GiB.

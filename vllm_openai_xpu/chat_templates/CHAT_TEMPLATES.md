@@ -19,7 +19,7 @@ switch it together with the rest of that model's block in `.env.example`.
 
 | Template | Model | What it changes |
 |---|---|---|
-| `qwen3_8_merge_system.jinja` | Qwen3.8-27B | merges every system message into one |
+| `qwen3_8_merge_system.jinja` | Qwen3.8-27B only | merges every system message into one |
 
 ## Qwen3.8: several system messages
 

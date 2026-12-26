@@ -42,9 +42,9 @@ bites. Pick one and start there:
 |---|---|---|---|
 | [`vllm_xpu/`](vllm_xpu/VLLM_XPU.md) | stock `intel/vllm` 0.21.0 | `gpt-oss-20b` | the conservative baseline |
 | [`scaler/`](scaler/SCALER.md) | `intel/llm-scaler-vllm` 0.26.0-b2 | `gpt-oss-20b` | **fastest** for gpt-oss (85.6 tok/s on the B60) |
-| [`vllm_openai_xpu/`](vllm_openai_xpu/VLLM_OPENAI_XPU.md) | `vllm/vllm-openai-xpu` v0.35.0 | `qwen3.8-27b` | **currently live**; the only one that loads gemma-4 |
+| [`vllm_openai_xpu/`](vllm_openai_xpu/VLLM_OPENAI_XPU.md) | `vllm/vllm-openai-xpu` v0.36.0 | `qwen3.8-27b` | **currently live**; the only one that loads gemma-4 and Qwen4 |
 
-**One GPU → exactly one engine at a time.** Each needs 13–18 GiB of weights plus
+**One GPU → exactly one engine at a time.** Each needs 13–22 GiB of weights plus
 its KV pool; together they OOM. Every command targets a folder, so you can't
 start two by accident. All three share the Compose project name `llm` on purpose
 so they reuse one weights cache — which is also why you must **never pass
@@ -111,19 +111,21 @@ byte value); all of them, with the measurement log, are in
 
 `vllm_openai_xpu/` runs upstream's own image and is what's live today. It is
 several vLLM minors newer than the others and the only engine here whose kernels
-load gemma-4. Its guide covers the three models it's validated for (gemma-4,
-Qwen3.8-27B and gpt-oss-20b), and gemma-4's prefill trade-off: quadratic on
-Triton, and 16–28× faster with the Intel-attention switch, which keeps image
-input. Speculative decoding speeds up decode on top of that: about
-1.7× for gemma-4 with Google's small draft model, and 2× for Qwen3.8 with its
-own MTP head and an FP8 output layer —
+load gemma-4 and Qwen4. Its guide covers the four models it's validated for
+(gemma-4, Qwen3.8-27B, Qwen4-35B-A3B and gpt-oss-20b), and gemma-4's prefill
+trade-off: quadratic on Triton, and 16–28× faster with the Intel-attention
+switch, which keeps image input. Speculative decoding speeds up decode on top of
+that: about 1.7× for gemma-4 with Google's small draft model, 2× for Qwen3.8
+with its own MTP head and an FP8 output layer, and 1.6× for Qwen4 with its own
+MTP head —
 [vllm_openai_xpu/VLLM_OPENAI_XPU.md](vllm_openai_xpu/VLLM_OPENAI_XPU.md), with a page per model:
-[gemma-4](vllm_openai_xpu/GEMMA_4_26B_A4B.md) and
-[Qwen3.8](vllm_openai_xpu/QWEN3_8_27B.md).
+[gemma-4](vllm_openai_xpu/GEMMA_4_26B_A4B.md),
+[Qwen3.8](vllm_openai_xpu/QWEN3_8_27B.md) and
+[Qwen4](vllm_openai_xpu/QWEN4_35B_A3B.md).
 
 **Benchmark before adopting any of them.** The win has to be measured on your own
 box, and the three sit on **different vLLM bases** (scaler → 0.26.0, stock →
-0.21.0, upstream → 0.35.0), so any difference mixes a fork's optimisations with an
+0.21.0, upstream → 0.36.0), so any difference mixes a fork's optimisations with an
 engine-version gap. Compare at equal `max_tokens`, and discard the first run after
 a cold start or a long idle — otherwise the numbers lie. The hygiene rules are in
 [scaler/SCALER.md](scaler/SCALER.md).

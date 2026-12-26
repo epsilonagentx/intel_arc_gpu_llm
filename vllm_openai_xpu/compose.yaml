@@ -15,7 +15,7 @@ services:
   vllm-openai-xpu:
     # Upstream's own XPU image, separate Docker Hub repo from the CUDA one.
     # Here `latest` DOES track newest stable (unlike the Intel images).
-    image: ${VLLM_IMAGE:-vllm/vllm-openai-xpu:v0.35.0}
+    image: ${VLLM_IMAGE:-vllm/vllm-openai-xpu:v0.36.0}
     container_name: vllm-openai-xpu
     # "no": a stopped engine must not come back and fight another for the GPU.
     restart: "${VLLM_RESTART:-no}"
@@ -54,6 +54,9 @@ services:
       VLLM_WORKER_MULTIPROC_METHOD: "spawn"    # platform auto-sets this; explicit for parity
       no_proxy: "localhost,127.0.0.1"
       HF_TOKEN: "${HF_TOKEN:-}"                # empty = anonymous; no secret in this file
+      # vLLM reports hardware, version and engine settings to stats.vllm.ai at
+      # boot and every 10 minutes unless this is 1. It sends no prompts.
+      VLLM_NO_USAGE_STATS: "${VLLM_NO_USAGE_STATS:-1}"
     ports:
       - "${VLLM_HOST_PORT:-8000}:8000"   # same port as the other engines (only one runs at a time)
     # ENTRYPOINT is ["vllm","serve"], so command is ARGS ONLY — no shell wrapper
@@ -93,7 +96,7 @@ services:
       - "--kv-cache-memory-bytes=${VLLM_KV_CACHE_MEMORY:-8603448832}"
       # Most requests at once. 256 is vLLM's own default. Qwen3.8 needs 128
       # with graphs: capture wants one linear-attention state block per
-      # request, and its 8.0 GiB KV setting holds only 154.
+      # request, and its 8.0 GiB KV setting holds only 154. Qwen4 runs with 32.
       - "--max-num-seqs=${VLLM_MAX_NUM_SEQS:-256}"
       # Server-side default for chat-template variables, applied when a request
       # sends no chat_template_kwargs of its own. Turns gemma-4's opt-in
@@ -126,22 +129,31 @@ services:
       # ./VLLM_OPENAI_XPU.md "Per-request stats"
       - "--enable-per-request-metrics"
       # Attention backend. `auto` lets vLLM choose: FLASH_ATTN for gpt-oss and
-      # Qwen3.8; for gemma-4, Triton for steps with image tokens and Intel's
-      # kernel for the rest. FLASH_ATTN runs all of gemma-4 on Intel's kernel,
-      # images included.
+      # Qwen3.8, Qwen4's own Triton one for Qwen4; for gemma-4, Triton for
+      # steps with image tokens and Intel's kernel for the rest. FLASH_ATTN
+      # runs all of gemma-4 on Intel's kernel, images included.
       # --language-model-only turns image input off for ~5% more KV pool.
       # The text-only flag is passed whole, like VLLM_EAGER_FLAG.
       # ./GEMMA_4_26B_A4B.md "Intel attention for gemma-4"
       - "--attention-backend=${VLLM_ATTN_BACKEND:-auto}"
       - "${VLLM_TEXT_ONLY_FLAG:---no-language-model-only}"
       # Speculative decoding. `null` is off. gemma-4 uses Google's small draft
-      # model; Qwen3.8 uses its own MTP head. Each about 1.7-2x faster decode.
-      # ./GEMMA_4_26B_A4B.md "Faster decode with a draft model" and
-      # ./QWEN3_8_27B.md "Faster decode: MTP and an FP8 output layer"
+      # model; Qwen3.8 and Qwen4 use their own MTP heads. About 1.6-2x faster
+      # decode. ./GEMMA_4_26B_A4B.md "Faster decode with a draft model",
+      # ./QWEN3_8_27B.md "Faster decode: MTP and an FP8 output layer" and
+      # ./QWEN4_35B_A3B.md "Speculative decoding"
       - "--speculative-config=${VLLM_SPECULATIVE_CONFIG:-null}"
       # Quantizes layers as the checkpoint loads. `None` is off (not `null`).
-      # Qwen3.8 uses it for an FP8 output layer, see the same section.
+      # Qwen3.8 uses it for an FP8 output layer, see its section above.
       - "--quantization-config=${VLLM_QUANTIZATION_CONFIG:-None}"
+      # Where Qwen4 keeps its 19 GiB n-gram table: host RAM, or
+      # {"disk_offload":true} to read it from the model files. `None` is the
+      # default (host RAM), and every other model needs it: they refuse to
+      # boot with a value set. ./QWEN4_35B_A3B.md "The n-gram table"
+      - "--engram-config=${VLLM_ENGRAM_CONFIG:-None}"
+      # --trust-remote-code runs the Python files in the model's repo. Qwen4's
+      # tokenizer is one of them; no other model here needs it.
+      - "${VLLM_REMOTE_CODE_FLAG:---no-trust-remote-code}"
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 && echo -e 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q 200"]
       interval: 30s
