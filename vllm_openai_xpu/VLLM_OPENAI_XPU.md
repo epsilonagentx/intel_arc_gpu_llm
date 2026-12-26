@@ -6,8 +6,7 @@ same port, so it's a drop-in replacement for the other two engines here.
 
 It's configured for **three validated models**: `gemma-4-26B-A4B-it`,
 `Qwen3.8-27B` and `gpt-oss-20b`. Switching between them is a `.env` edit plus a
-recreate. It is also the only engine in this repo that can load gemma-4, which
-is why it's the one currently serving.
+recreate. It is also the only engine in this repo that can load gemma-4.
 
 This page covers the engine and what every model shares. What's specific to
 one model has its own page: [GEMMA_4_26B_A4B.md](GEMMA_4_26B_A4B.md) and [QWEN3_8_27B.md](QWEN3_8_27B.md).
@@ -30,16 +29,16 @@ rather than a measurement, it says so.
 |---|---|
 | GPU | Arc Pro B70 |
 | Image | `vllm/vllm-openai-xpu:v0.35.0` |
-| XPU graphs | on, the default since 0.31.0 (0.31 GiB for gemma-4) |
-| Model served | `gemma-4-26B-A4B-it`, offline int4 group-32 |
-| Context | 131,072 |
-| KV pool | 393,915 tokens = 3.01× concurrency, from an 11.0 GiB `VLLM_KV_CACHE_MEMORY` pin; with 256 requests at once only 0.24 GiB of the card stays free — see [*Images with Intel attention*](GEMMA_4_26B_A4B.md#images-with-intel-attention) |
-| Speculative decoding | on, Google's gemma-4 draft model with 3 tokens: about 1.7× faster decode — see [*Faster decode with a draft model*](GEMMA_4_26B_A4B.md#faster-decode-with-a-draft-model) |
-| Reasoning | on by default (`VLLM_DEFAULT_CHAT_TEMPLATE_KWARGS={"enable_thinking":true}`); a request can still turn it off |
-| Attention | Intel's flash-attention kernel, with image input — see [*Intel attention for gemma-4*](GEMMA_4_26B_A4B.md#intel-attention-for-gemma-4) |
+| XPU graphs | on, the default since 0.31.0 (1.16 GiB for Qwen3.8) |
+| Model served | `Qwen3.8-27B`, offline int4 group-128 with an FP8 output layer |
+| Context | 200,000 |
+| KV pool | 215,384 tokens = 1.08× concurrency, from an 8.0 GiB `VLLM_KV_CACHE_MEMORY` pin |
+| Speculative decoding | on, Qwen3.8's own MTP head with 3 tokens: about 2× faster decode together with the FP8 output layer — see [*Faster decode*](QWEN3_8_27B.md#faster-decode-mtp-and-an-fp8-output-layer) |
+| Reasoning | on by default, at effort `xhigh` (`VLLM_DEFAULT_CHAT_TEMPLATE_KWARGS={"reasoning_effort":"xhigh"}`); a request can still turn it off |
+| Attention | Intel's flash-attention kernel, with image input — see [*Intel attention, with images*](QWEN3_8_27B.md#intel-attention-with-images) |
 | Per-request stats | on — `metrics` in chat and completions responses; a stream needs `include_usage` |
 | `smoke.sh` | ALL PASS, with reasoning on and off |
-| ⚠ Known issue | gemma-4 can get stuck thinking in long coding-agent sessions and repeat itself until the token limit — see [*Known issue: thinking loops in agent sessions*](GEMMA_4_26B_A4B.md#known-issue-thinking-loops-in-agent-sessions) |
+| ⚠ Known issue | gemma-4 only: it can get stuck thinking in long coding-agent sessions and repeat itself until the token limit — see [*Known issue: thinking loops in agent sessions*](GEMMA_4_26B_A4B.md#known-issue-thinking-loops-in-agent-sessions) |
 
 ---
 
@@ -151,7 +150,7 @@ defaults.
 |---|---|---|---|
 | type | MoE | MoE | dense, with linear-attention layers |
 | weights on device | 12.87 GiB | 15.76 GiB (`adeepv`) | 17.56 GiB, 18.28 with MTP and an FP8 output layer |
-| max context | 131,072 | 131,072 (ceiling 162,496 on the B60's 4.25 GiB pin) | 131,072 (B70) |
+| max context | 131,072 | 131,072 (ceiling 162,496 on the B60's 4.25 GiB pin) | 200,000 on the B70 (262,144 native) |
 | reasoning | always on, no off switch | opt-in per request | on by default, a request can turn it off |
 | large cold prompts | linear, fine | **quadratic on Triton — see warning**; fast with Intel attention | fast with Intel attention, slow on Triton |
 | image input | no | yes, also with Intel attention | yes, also with Intel attention |
@@ -178,9 +177,10 @@ are in [GEMMA_4_26B_A4B.md](GEMMA_4_26B_A4B.md) and [QWEN3_8_27B.md](QWEN3_8_27B
 ### Temporary — shell overrides
 
 Shell variables beat `.env`, so this reverts by itself and edits nothing. To run
-gpt-oss-20b while `.env` is configured for gemma-4, **paste the whole block** — a
-shell variable only wins for the variables you actually name, so every value
-`.env` sets for gemma has to be overridden here:
+gpt-oss-20b while `.env` is configured for another model, **paste the whole
+block** — a shell variable only wins for the variables you actually name, so
+every value `.env` sets for that model has to be overridden here. The empty
+`VLLM_CHAT_TEMPLATE=` is one of them: it drops the template Qwen3.8's block sets:
 
 ```bash
 cd vllm_openai_xpu
@@ -194,6 +194,7 @@ VLLM_MAX_MODEL_LEN=131072 \
 VLLM_KV_CACHE_MEMORY=8603448832 \
 VLLM_EAGER_FLAG=--enforce-eager \
 VLLM_DEFAULT_CHAT_TEMPLATE_KWARGS=null \
+VLLM_CHAT_TEMPLATE= \
 VLLM_ATTN_BACKEND=auto \
 VLLM_TEXT_ONLY_FLAG=--no-language-model-only \
 VLLM_SPECULATIVE_CONFIG=null \
@@ -215,10 +216,10 @@ VLLM_MODEL=RedHatAI/Qwen3.8-27B-INT4 \
 VLLM_SERVED_MODEL_NAME=qwen3.8-27b \
 VLLM_REASONING_PARSER=qwen3 \
 VLLM_TOOL_CALL_PARSER=qwen3_coder \
-VLLM_MAX_MODEL_LEN=131072 \
+VLLM_MAX_MODEL_LEN=200000 \
 VLLM_KV_CACHE_MEMORY=8603448832 \
 VLLM_EAGER_FLAG=--no-enforce-eager \
-VLLM_DEFAULT_CHAT_TEMPLATE_KWARGS=null \
+VLLM_DEFAULT_CHAT_TEMPLATE_KWARGS='{"reasoning_effort":"xhigh"}' \
 VLLM_CHAT_TEMPLATE=/opt/chat-templates/qwen3_8_merge_system.jinja \
 VLLM_ATTN_BACKEND=FLASH_ATTN \
 VLLM_TEXT_ONLY_FLAG=--no-language-model-only \
@@ -873,6 +874,26 @@ docker compose -f vllm_openai_xpu/compose.yaml up -d
 Stop any other server on the GPU and port 8000 first, such as a `llama.cpp`
 stack; if a process supervisor runs it, it will come back by itself.
 
+### Compile cache
+
+Clear it once after every image change, because its kernels belong to the old
+image. If you set `VLLM_USER`, also run this before the very first start:
+
+```bash
+cd vllm_openai_xpu
+docker compose down
+docker run --rm -v llm_vllm-openai-cache:/c alpine \
+  sh -c 'find /c -mindepth 1 -delete; chown 1000:1000 /c'
+docker compose up -d
+```
+
+Use your own `VLLM_USER` value in place of `1000:1000`. Don't delete the volume
+instead: Docker creates the new one owned by root, and an engine that runs as
+you can't write to it.
+
+Run before the very first start, it makes Compose warn that the volume "already
+exists but was not created by Docker Compose". That's harmless.
+
 ---
 
 ## Troubleshooting
@@ -885,7 +906,7 @@ stack; if a process supervisor runs it, it will come back by itself.
 | Trace returned but no answer | Reasoning consumed the whole `max_tokens`. Raise it — and note a hard prompt can burn 6,000 tokens without closing the trace |
 | Thinking never ends and the same sentence repeats, in an agent session | The known gemma-4 thinking loop. Stop the request; the next one normally works. See [*Known issue: thinking loops in agent sessions*](GEMMA_4_26B_A4B.md#known-issue-thinking-loops-in-agent-sessions) |
 | OOM at boot | KV pin from the other model; `VLLM_KV_CACHE_MEMORY` is absolute and OOMs rather than shrinking |
-| `400` on long prompts | Above the cap. Every block runs 131,072; on gemma-4 the ceiling is 162,496 and costs no VRAM |
+| `400` on long prompts | Above the cap: 131,072 in the gpt-oss and gemma-4 blocks, 200,000 in Qwen3.8's. On gemma-4 the ceiling is 162,496 and costs no VRAM |
 | A big prompt seems to hang | Not hung — quadratic prefill on Triton. 9.6k ≈ 26 s, 32k ≈ 5 min, 64.7k ≈ 22 min (B60). Raise your client timeout, or switch on Intel attention |
 | Log warns `prefix-LM bidirectional mask cannot be applied, so image/video inputs will produce incorrect results` | Expected for gemma-4 on Intel attention with images on. Nine test images gave the same answers as on Triton — see [*Images with Intel attention*](GEMMA_4_26B_A4B.md#images-with-intel-attention) |
 | Log warns `max_num_scheduled_tokens is set to 2048` (or 2496) `based on the speculative decoding settings` | Harmless here. vLLM prints it whenever the draft model is on and the per-step budget is under 8192, which is the default only on cards of 70 GiB or more. With 3 draft tokens 2048 still fits 512 requests per step. Don't raise `--max-num-batched-tokens`: it lowers gemma-4's context ceiling |
