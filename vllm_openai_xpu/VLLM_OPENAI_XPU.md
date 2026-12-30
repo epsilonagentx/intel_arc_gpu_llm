@@ -36,7 +36,7 @@ rather than a measurement, it says so.
 | Context | 950,000 |
 | KV pool | 972,329 tokens = 1.02× concurrency, 4-bit, from a 6.5 GiB `VLLM_KV_CACHE_MEMORY` pin — see [*A 950,000-token context*](QWEN4_35B_A3B.md#a-950000-token-context) |
 | N-gram table | 19 GiB, read from the model files on disk — see [*The n-gram table*](QWEN4_35B_A3B.md#the-n-gram-table) |
-| Speculative decoding | on, Qwen4's own MTP head with 2 tokens: about 1.6× faster decode — see [*Speculative decoding*](QWEN4_35B_A3B.md#speculative-decoding) |
+| Speculative decoding | on, Qwen4's own MTP head with 2 tokens: about 1.6× faster decode, measured with the 16-bit KV cache — see [*Speculative decoding*](QWEN4_35B_A3B.md#speculative-decoding) |
 | Reasoning | on by default, at the model's own default effort, `high`; a request can change the effort or turn it off — see [*Thinking*](QWEN4_35B_A3B.md#thinking) |
 | Attention | `auto`: Qwen4's own kernel, on Triton, with image input — see [*What the log shows*](QWEN4_35B_A3B.md#what-the-log-shows) |
 | Per-request stats | on — `metrics` in chat and completions responses; a stream needs `include_usage` |
@@ -175,12 +175,12 @@ server (measured on 2026-12-26).
 | weights on device | 12.87 GiB | 15.76 GiB (`adeepv`) | 17.56 GiB, 18.28 with MTP and an FP8 output layer | 20.86 GiB, 21.74 with MTP |
 | max context | 131,072 | 262,144 on the B70; 131,072 on the B60 (ceiling 162,496 at its 4.25 GiB pin) | 200,000 on the B70 (262,144 native) | 950,000 on the B70 with a 4-bit KV cache (1,048,576 native) |
 | reasoning | always on, no off switch | opt-in per request | on by default, a request can turn it off | on by default, a request can turn it off |
-| large cold prompts | linear, fine | **quadratic on Triton — see warning**; fast with Intel attention | fast with Intel attention, slow on Triton | fast, 2.4× Qwen3.8 |
+| large cold prompts | linear, fine | **quadratic on Triton — see warning**; fast with Intel attention | fast with Intel attention, slow on Triton | fast, 2.6× Qwen3.8 |
 | image input | no | yes, also with Intel attention | yes, also with Intel attention | yes |
-| decode on the B70 | not measured | 137–156 tok/s with Intel attention and the draft model, 86 without the draft | 32.9 tok/s with Intel attention, 65.8 with MTP and an FP8 output layer | 111 tok/s with MTP, 70 without |
+| decode on the B70 | not measured | 137–156 tok/s with Intel attention and the draft model, 86 without the draft | 32.9 tok/s with Intel attention, 65.8 with MTP and an FP8 output layer | 106 tok/s with MTP; with a 16-bit KV cache 111, and 70 without MTP |
 
 The decode figures come from different test scripts, so compare them loosely.
-The one same-script comparison is Qwen3.8 against Qwen4: 59.9 against 111.4
+The one same-script comparison is Qwen3.8 against Qwen4: 59.9 against 106
 tok/s ([*Measured against Qwen3.8-27B*](QWEN4_35B_A3B.md#measured-against-qwen38-27b)).
 
 Each card's measurements are in its card file:
@@ -845,7 +845,7 @@ Changes in 0.35.0 that a client or an operator can notice:
 **Qwen3.8 is unchanged, and Qwen4-35B-A3B now runs.** 0.35.0 refuses Qwen4 on
 Intel GPUs. Measured on the B70 on 2026-12-26 with Qwen3.8 (FP8 output layer,
 MTP with 3 tokens, 200,000 context), same settings on both versions, thinking
-off, 512-token answers:
+on, 500-token answers:
 
 | | 0.35.0 | 0.36.0 |
 |---|---|---|
@@ -861,8 +861,8 @@ numbers don't compare with theirs. `smoke.sh` passed with reasoning on, off and
 at the default, and an image request passed. gemma-4 and gpt-oss haven't been
 booted on 0.36.0.
 
-Qwen4 decodes at 111 tok/s with MTP on the same card, 1.9× Qwen3.8 in the same
-script; see [QWEN4_35B_A3B.md](QWEN4_35B_A3B.md).
+Qwen4 decodes at 106 tok/s with MTP and its 4-bit KV cache on the same card,
+1.8× Qwen3.8 in the same script; see [QWEN4_35B_A3B.md](QWEN4_35B_A3B.md).
 
 **What 0.36.0 changes on Intel GPUs** (read from the source and the release
 notes):

@@ -204,11 +204,11 @@ Ctrl-C prints min/avg/max for the run — handy running alongside `bench.sh`. Th
 the delta between samples.
 
 **Live utilization/VRAM — `nvtop`** (v3.0.x or newer) is the working TUI monitor
-on the `xe` driver. **Run it with `sudo`:** the engine runs as root inside its
-container, and a monitor running as your own user can't read root's GPU usage,
-so it shows 0% while the card is busy. `intel_gpu_top` from older
-intel-gpu-tools releases is i915-only and fails on `xe`; Intel's `xpu-smi` is an
-alternative if you install it.
+on the `xe` driver. **Run it with `sudo` if the engine runs as root**, which it
+does unless `VLLM_USER` is set in `.env`: a monitor running as your own user
+can't read root's GPU usage, so it shows 0% while the card is busy.
+`intel_gpu_top` from older intel-gpu-tools releases is i915-only and fails on
+`xe`; Intel's `xpu-smi` is an alternative if you install it.
 
 ---
 
@@ -257,8 +257,8 @@ tool/UI that talks to it directly:
   value (vLLM needs no auth). When swapping the model, update the gateway's model
   mapping to match `--served-model-name`. A plain proxy has **no tool executor** —
   to use tool-calling, route through the gateway's tool-call path
-  (`--enable-auto-tool-choice --tool-call-parser openai` are already set on vLLM
-  for this).
+  (`--enable-auto-tool-choice` and the model's own `--tool-call-parser` are
+  already set on vLLM for this).
 - **Any containerized tool / UI** that speaks the OpenAI API — for example
   **Open WebUI**, a self-hosted chat UI provided as an optional **separate**
   Compose project (`open_web_ui/compose.yaml`); run it per *Running Open WebUI
