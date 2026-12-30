@@ -36,7 +36,7 @@ rather than a measurement, it says so.
 | Context | 950,000 |
 | KV pool | 972,329 tokens = 1.02× concurrency, 4-bit, from a 6.5 GiB `VLLM_KV_CACHE_MEMORY` pin — see [*A 950,000-token context*](QWEN4_35B_A3B.md#a-950000-token-context) |
 | N-gram table | 19 GiB, read from the model files on disk — see [*The n-gram table*](QWEN4_35B_A3B.md#the-n-gram-table) |
-| Speculative decoding | on, Qwen4's own MTP head with 2 tokens: about 1.6× faster decode, measured with the 16-bit KV cache — see [*Speculative decoding*](QWEN4_35B_A3B.md#speculative-decoding) |
+| Speculative decoding | on, Qwen4's own MTP head with 2 tokens: about 1.6× faster decode — see [*Speculative decoding*](QWEN4_35B_A3B.md#speculative-decoding) |
 | Reasoning | on by default, at the model's own default effort, `high`; a request can change the effort or turn it off — see [*Thinking*](QWEN4_35B_A3B.md#thinking) |
 | Attention | `auto`: Qwen4's own kernel, on Triton, with image input — see [*What the log shows*](QWEN4_35B_A3B.md#what-the-log-shows) |
 | Per-request stats | on — `metrics` in chat and completions responses; a stream needs `include_usage` |
@@ -177,7 +177,7 @@ server (measured on 2026-12-26).
 | reasoning | always on, no off switch | opt-in per request | on by default, a request can turn it off | on by default, a request can turn it off |
 | large cold prompts | linear, fine | **quadratic on Triton — see warning**; fast with Intel attention | fast with Intel attention, slow on Triton | fast, 2.6× Qwen3.8 |
 | image input | no | yes, also with Intel attention | yes, also with Intel attention | yes |
-| decode on the B70 | not measured | 137–156 tok/s with Intel attention and the draft model, 86 without the draft | 32.9 tok/s with Intel attention, 65.8 with MTP and an FP8 output layer | 106 tok/s with MTP; with a 16-bit KV cache 111, and 70 without MTP |
+| decode on the B70 | not measured | 137–156 tok/s with Intel attention and the draft model, 86 without the draft | 32.9 tok/s with Intel attention, 65.8 with MTP and an FP8 output layer | 106 tok/s with MTP, 65 without |
 
 The decode figures come from different test scripts, so compare them loosely.
 The one same-script comparison is Qwen3.8 against Qwen4: 59.9 against 106

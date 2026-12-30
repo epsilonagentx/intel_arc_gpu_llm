@@ -258,7 +258,7 @@ A model is listed once it has actually booted and served requests on this card.
 | gemma-4-26B-A4B-it | `reinforce20001/gemma4-26b-a4b-it-qat-w4a16-ct` | int4 W4A16, group-32 | 16.82 GiB | `vllm_openai_xpu` | 131,072 | 68.4–69.9 tok/s on Triton |
 | Qwen3.8-27B | `RedHatAI/Qwen3.8-27B-INT4` | int4 W4A16, group-128 | 17.56 GiB | `vllm_openai_xpu` | 131,072 | 32.9 tok/s with Intel attention, 29.7 on Triton |
 | Qwen3.8-27B | the same, output layer converted to FP8 as it loads (`VLLM_QUANTIZATION_CONFIG`) | int4 W4A16, FP8 output layer | 18.28 GiB with MTP | `vllm_openai_xpu` | 200,000 | 65.7 tok/s greedy with MTP (3 drafts) |
-| Qwen4-35B-A3B | `RedHatAI/Qwen4-35B-A3B-MXFP4xFP8` | MXFP4 experts, FP8 for most other layers | 21.74 GiB with MTP | `vllm_openai_xpu` | 950,000 | 106 tok/s greedy with MTP (2 drafts); with a 16-bit KV cache 111, and 70 without MTP |
+| Qwen4-35B-A3B | `RedHatAI/Qwen4-35B-A3B-MXFP4xFP8` | MXFP4 experts, FP8 for most other layers | 21.74 GiB with MTP | `vllm_openai_xpu` | 950,000 | 106 tok/s greedy with MTP (2 drafts), 65 without |
 | Qwen3.8-27B | `Qwen/Qwen3.8-27B` | int4 at load (`sym_int4`) | 17.83 GiB | `scaler` | 98,304 | 28.7 tok/s |
 
 ## Not measured yet

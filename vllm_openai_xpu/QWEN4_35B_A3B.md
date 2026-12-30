@@ -164,23 +164,25 @@ To go back to the 16-bit cache, set both formats to `auto`,
 ## Speculative decoding
 
 The checkpoint ships a small draft head (MTP) that guesses the next tokens, and
-the main model checks them in one step. Measured on the B70 on 2026-12-26 with
-vLLM 0.36.0 and the 16-bit KV cache. Block D's 4-bit cache is in the next
-section:
+the main model checks them in one step. With 2 tokens it decodes 1.6× as fast.
+Measured on the B70 on 2026-12-30 with vLLM 0.36.0 and Block D, where only the
+MTP setting changed, two runs each:
 
 | | no MTP | **MTP, 2 tokens** | MTP, 3 tokens |
 |---|---|---|---|
-| decode, temperature 0 | 70.5 tok/s | **111.4** | 110.6 |
-| decode, sampling | 69.0, 68.9 tok/s | **106.9, 105.5** | 97.4, 107.4 |
-| 6 requests at once | 299 tok/s | **365** | 348 |
-| first token, 29,300-token cold prompt | 6.9 s | 9.1 s | 8.0 s |
-| the same prompt sent again | 0.28 s | 0.34 s | 0.33 s |
+| decode, temperature 0, average of 4 | 65.0, 65.1 tok/s | **106.2, 105.4** | 103.8, 104.3 |
+| decode, sampling | 63.6–63.7 tok/s | **91.5–106.3** | 90.9–108.2 |
+| 6 requests at once | 278, 289 tok/s | **357, 356** | 332, 340 |
+| first token, 29,300-token cold prompt | 7.4 s, 7.3 s | 8.3 s, 8.3 s | 9.5 s, 8.4 s |
+| the same prompt sent again | 0.46 s, 0.46 s | 0.31 s, 0.32 s | 0.33 s, 0.32 s |
 | on the card | 20.86 GiB | 21.74 GiB | 21.74 GiB |
-| KV setting and pool | 5 GiB, 227,908 tokens | 6 GiB, 247,804 | 6 GiB, 243,062 |
+| KV pool from 6.5 GiB | 1,092,902 tokens | 972,329 | 960,021 |
 
-Two tokens is the setting in Block D: as fast as three for one request, and 5%
-faster with six. MTP slows down reading a long prompt; each figure in that row
-is a single run.
+Two tokens is the setting in Block D: as fast as three for one request, and 6%
+faster with six. MTP makes a new long prompt about 1 s slower here.
+
+The 16-bit cache gave the same picture on 2026-12-26: 70.5 tok/s without MTP,
+111.4 with 2 tokens and 110.6 with 3.
 
 ## Measured against Qwen3.8-27B
 
@@ -295,7 +297,8 @@ that can open web pages or run commands.
 
 - Answer quality against Qwen3.8 or gemma-4 in real work.
 - The n-gram table in host RAM instead of on disk.
-- The full 1,048,576 tokens. By calculation it needs a KV setting of about
-  6.95 GiB, which leaves almost nothing free on the B70.
+- The full 1,048,576 tokens. With MTP it needs, by calculation, a KV setting of
+  about 6.95 GiB, which leaves almost nothing free on the B70. Without MTP the
+  6.5 GiB pool is large enough.
 - Answer quality with the 4-bit KV cache beyond the maths and recall tests above.
 - The Arc Pro B60. 21.74 GiB of weights leaves almost nothing of its 24 GB.
