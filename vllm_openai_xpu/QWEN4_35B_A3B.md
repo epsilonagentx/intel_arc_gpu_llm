@@ -8,13 +8,13 @@ settings every model shares are in [VLLM_OPENAI_XPU.md](VLLM_OPENAI_XPU.md).
 |---|---|
 | Checkpoint | `RedHatAI/Qwen4-35B-A3B-MXFP4xFP8`, 21.74 GiB on the card with MTP |
 | Needs | vLLM 0.36.0 or newer, about 41 GB of disk, `--trust-remote-code` |
-| Speculative decoding | its own MTP head, 2 tokens: 111 tok/s greedy on the B70 |
+| Speculative decoding | its own MTP head, 2 tokens: 106 tok/s greedy on the B70 |
 | Context | 950,000 in the `.env.example` block, with a 4-bit KV cache; 1,048,576 native |
 | Reasoning | on by default, at effort `high` |
 | Image input | works |
 
 It's Block D in `.env.example`, the one that's turned on. In the same benchmark
-on the B70 it decodes 1.9× as fast as Qwen3.8-27B and reads a long prompt 2.4×
+on the B70 it decodes 1.8× as fast as Qwen3.8-27B and reads a long prompt 2.6×
 as fast. Whether its answers are as good in real work hasn't been compared.
 
 ## Contents
@@ -129,7 +129,7 @@ Measured on the B70 on 2026-12-26, same script on both, MTP with 2 tokens:
 | the same prompt sent again | 0.25 s | 0.52 s |
 | maths questions, thinking on | 16 of 16 | 16 of 16 |
 
-These essays decode slower than the prompts behind the 111 tok/s below, so
+These essays decode slower than the prompts in the two sections below, so
 compare the two columns with each other only.
 
 **Finding things in a long prompt.** The prompt was a long list of people's
@@ -164,43 +164,50 @@ To go back to the 16-bit cache, set both formats to `auto`,
 ## Speculative decoding
 
 The checkpoint ships a small draft head (MTP) that guesses the next tokens, and
-the main model checks them in one step. Measured on the B70 on 2026-12-26 with
-vLLM 0.36.0 and the 16-bit KV cache:
+the main model checks them in one step. With 2 tokens it decodes 1.6× as fast.
+Measured on the B70 on 2026-12-30 with vLLM 0.36.0 and Block D, where only the
+MTP setting changed, two runs each:
 
 | | no MTP | **MTP, 2 tokens** | MTP, 3 tokens |
 |---|---|---|---|
-| decode, temperature 0 | 70.5 tok/s | **111.4** | 110.6 |
-| decode, sampling | 69.0, 68.9 tok/s | **106.9, 105.5** | 97.4, 107.4 |
-| 6 requests at once | 299 tok/s | **365** | 348 |
-| first token, 29,300-token cold prompt | 6.9 s | 9.1 s | 8.0 s |
-| the same prompt sent again | 0.28 s | 0.34 s | 0.33 s |
+| decode, temperature 0, average of 4 | 65.0, 65.1 tok/s | **106.2, 105.4** | 103.8, 104.3 |
+| decode, sampling | 63.6–63.7 tok/s | **91.5–106.3** | 90.9–108.2 |
+| 6 requests at once | 278, 289 tok/s | **357, 356** | 332, 340 |
+| first token, 29,300-token cold prompt | 7.4 s, 7.3 s | 8.3 s, 8.3 s | 9.5 s, 8.4 s |
+| the same prompt sent again | 0.46 s, 0.46 s | 0.31 s, 0.32 s | 0.33 s, 0.32 s |
 | on the card | 20.86 GiB | 21.74 GiB | 21.74 GiB |
-| KV setting and pool | 5 GiB, 227,908 tokens | 6 GiB, 247,804 | 6 GiB, 243,062 |
+| KV pool from 6.5 GiB | 1,092,902 tokens | 972,329 | 960,021 |
 
-Two tokens is the setting in Block D: as fast as three for one request, and 5%
-faster with six. MTP slows down reading a long prompt; each figure in that row
-is a single run.
+Two tokens is the setting in Block D: as fast as three for one request, and 6%
+faster with six. MTP makes a new long prompt about 1 s slower here.
+
+The 16-bit cache gave the same picture on 2026-12-26: 70.5 tok/s without MTP,
+111.4 with 2 tokens and 110.6 with 3.
 
 ## Measured against Qwen3.8-27B
 
-Same card, same day, same script, vLLM 0.36.0, each model with its
-`.env.example` block, Qwen4 still with the 16-bit KV cache and 200,000 context.
-Four 512-token answers at temperature 0 and two with sampling, thinking off:
+Same card, same script, vLLM 0.36.0. Qwen3.8 and the 4-bit column use their
+`.env.example` blocks; the 16-bit column is Qwen4 with 200,000 context. Each run
+is four 500-token answers at temperature 0 and two with sampling, thinking on:
 
-| | Qwen3.8-27B | Qwen4-35B-A3B |
-|---|---|---|
-| decode, temperature 0 | 59.9 tok/s | **111.4** |
-| decode, sampling | 50.1, 46.2 tok/s | **106.9, 105.5** |
-| 6 requests at once | 199 tok/s | **365** |
-| first token, 29,300-token cold prompt | 22.0 s | **9.1 s** |
-| the same prompt sent again | 0.61 s | **0.34 s** |
-| on the card | 18.28 GiB | 21.74 GiB |
-| KV pool | 215,384 tokens (1.08×) | 247,804 tokens (1.24×) |
-| start to ready | about 90 s | 133 s |
+| | Qwen3.8-27B | Qwen4, 16-bit cache | **Qwen4, 4-bit cache** |
+|---|---|---|---|
+| measured | 2026-12-26, one run | 2026-12-26, one run | 2026-12-30, two runs |
+| decode, temperature 0, average of 4 | 59.9 tok/s | 111.4 | **106.2, 105.4** |
+| decode, sampling | 50.1, 46.2 tok/s | 106.9, 105.5 | **91.5–106.3** |
+| 6 requests at once | 199 tok/s | 365 | **357, 356** |
+| first token, 29,300-token cold prompt | 22.0 s | 9.1 s | **8.3 s, 8.3 s** |
+| the same prompt sent again | 0.61 s | 0.34 s | **0.31 s, 0.32 s** |
+| on the card | 18.28 GiB | 21.74 GiB | 21.74 GiB |
+| KV pool | 215,384 tokens (1.08×) | 247,804 (1.24×) | 972,329 (1.02×) |
+| start to ready | about 90 s | 133 s | 146 s |
+
+The 4-bit cache decodes about 5% slower here. In the test further up the two
+were level, and single answers vary by more than that.
 
 **Long prompts next to other requests.** A 192,566-token prompt with a hidden
 code, sent together with four 600-token requests, came back with the right code
-in 139 s, without running out of memory.
+in 139 s, without running out of memory. That was with the 16-bit cache.
 
 **Correctness.** Seven checks with known answers passed without MTP and with 3
 draft tokens: two images, arithmetic, primes, a word problem, French, and a code
@@ -290,7 +297,8 @@ that can open web pages or run commands.
 
 - Answer quality against Qwen3.8 or gemma-4 in real work.
 - The n-gram table in host RAM instead of on disk.
-- The full 1,048,576 tokens. By calculation it needs a KV setting of about
-  6.95 GiB, which leaves almost nothing free on the B70.
+- The full 1,048,576 tokens. With MTP it needs, by calculation, a KV setting of
+  about 6.95 GiB, which leaves almost nothing free on the B70. Without MTP the
+  6.5 GiB pool is large enough.
 - Answer quality with the 4-bit KV cache beyond the maths and recall tests above.
 - The Arc Pro B60. 21.74 GiB of weights leaves almost nothing of its 24 GB.
